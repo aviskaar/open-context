@@ -341,12 +341,34 @@
       "title": "Organize Claude's MCP Memory by Project With Bubbles",
       "publishedAt": "2026-08-23",
       "topicTag": "bubbles-project-workspaces"
+    },
+    {
+      "slug": "review-select-chatgpt-chats",
+      "title": "Review and Select ChatGPT Chats Before Migrating to Claude",
+      "publishedAt": "2026-11-29",
+      "topicTag": "context-viewer-review-select"
     }
   ],
   "backlog": [
     {
-      "topicTag": "surrealdb-multi-model-mcp-store",
-      "workingTitle": "SurrealDB as an MCP Context Store: What Multi-Model Buys You"
+      "topicTag": "adding-new-vendor-exporter",
+      "workingTitle": "How to Add a New Vendor Exporter to open-context's Web UI"
+    },
+    {
+      "topicTag": "vitest-parser-fixtures",
+      "workingTitle": "How open-context Tests Its ChatGPT Parser With Vitest Fixtures"
+    },
+    {
+      "topicTag": "db-status-adapters-cli",
+      "workingTitle": "Checking Your MCP Database Backend With opencontext db status"
+    },
+    {
+      "topicTag": "dynamodb-consistent-reads",
+      "workingTitle": "Why open-context's DynamoDB Adapter Forces Consistent Reads"
+    },
+    {
+      "topicTag": "absent-vs-null-invariant",
+      "workingTitle": "Why undefined and null Aren't the Same in an MCP Context Store"
     }
   ]
 }

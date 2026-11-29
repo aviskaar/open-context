@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>Review and Select ChatGPT Chats Before Migrating to Claude</title>
+  <meta name="description" content="Upload a ChatGPT export into open-context's web UI, then search, expand, select, or delete individual conversations before converting the rest to Claude format." />
+  <link rel="canonical" href="https://open-context.dev/blog/review-select-chatgpt-chats/" />
+  <meta property="og:title" content="Review and Select ChatGPT Chats Before Migrating to Claude" />
+  <meta property="og:description" content="Upload a ChatGPT export into open-context's web UI, then search, expand, select, or delete individual conversations before converting the rest to Claude format." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/review-select-chatgpt-chats/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-11-29" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Review and Select ChatGPT Chats Before Migrating to Claude" />
+  <meta name="twitter:description" content="Search, expand, select, or delete individual ChatGPT conversations in open-context's web UI before any of them convert to Claude format." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "Review and Select ChatGPT Chats Before Migrating to Claude",
+        "description": "Upload a ChatGPT export into open-context's web UI, then search, expand, select, or delete individual conversations before converting the rest to Claude format.",
+        "datePublished": "2026-11-29",
+        "dateModified": "2026-11-29",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/review-select-chatgpt-chats/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Do I need to unzip my ChatGPT export before using the Conversations page?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. The Conversations page's file input only accepts a .json file, so extract conversations.json from the ChatGPT export ZIP first. The CLI's convert command is different — it reads the ZIP itself and extracts that file for you." }
+          },
+          {
+            "@type": "Question",
+            "name": "Does open-context upload my conversations anywhere while I'm reviewing them?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. The file is read with the browser's FileReader API and parsed with JSON.parse directly in the page. Nothing is sent over the network during review or at any other point — open-context runs entirely locally." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I search inside message content, not just conversation titles?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No, the search box only filters by conversation title with a case-insensitive substring match. To check what a specific chat contains, expand its card and read the full thread instead." }
+          },
+          {
+            "@type": "Question",
+            "name": "What's the difference between deselecting a conversation and deleting it?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Deselecting unchecks a conversation so every exporter skips it when building Claude, ChatGPT, or Gemini output, but it stays visible in the list and can be reselected. Deleting removes it from the working set entirely, with no undo short of re-uploading the export." }
+          },
+          {
+            "@type": "Question",
+            "name": "What happens to conversations I don't select?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Nothing. open-context's exporters each filter conversations down to the ones marked selected before writing preferences or memory, so unselected conversations stay loaded in the browser but never appear in any export output." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">November 29, 2026 · 6 min read</div>
+      <h1>Review and Select ChatGPT Chats Before Migrating to Claude</h1>
+
+      <p class="lead">
+        open-context's Conversations page is where you upload a ChatGPT export and decide, chat by
+        chat, what actually moves to Claude. Upload <code>conversations.json</code>, search by
+        title, expand any thread to read it in full, then toggle individual conversations on or off
+        — nothing gets converted until you say so, and nothing leaves your browser tab while you
+        decide.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li>The Conversations page takes a ChatGPT <code>conversations.json</code> file directly — it's read with the browser's <code>FileReader</code> API and parsed in the page, no server round-trip required.</li>
+          <li>Every imported conversation defaults to selected; unchecking one excludes it from whatever you export next, without deleting it from the list.</li>
+          <li>Expanding a conversation card renders the full message tree in order, with role-colored borders for user, assistant, and system turns.</li>
+          <li>Search filters on conversation title only — a case-insensitive substring match — not message content.</li>
+          <li>Every vendor exporter (Claude, ChatGPT, Gemini) filters conversations down to <code>selected</code> ones before writing anything, so your review step is the real gate on what migrates.</li>
+        </ul>
+      </div>
+
+      <h2>What the Conversations page is for</h2>
+      <p>
+        <a class="inline-link" href="/">open-context</a> splits the migration into separate steps:
+        import, review, then export. The Conversations page (built on the
+        <code>ContextViewer</code> component) owns the review step. It's the one screen where your
+        full chat history is visible at once, before any of it turns into a Claude memory file,
+        ChatGPT custom instructions, or Gemini saved info — which matters because a raw ChatGPT
+        export can easily contain hundreds of conversations you'd rather not hand to a new account
+        wholesale.
+      </p>
+
+      <h2>Uploading your export</h2>
+      <p>
+        ChatGPT's own export gives you a ZIP file, but the Conversations page's upload button only
+        accepts <code>.json</code> directly. Extract <code>conversations.json</code> from that ZIP
+        first, then upload the extracted file. This is different from the
+        <a class="inline-link" href="/blog/cli-vs-web-ui-conversion/">CLI's <code>convert</code> command</a>,
+        which reads the ZIP itself and pulls the JSON out for you — the web UI's review step trades
+        that convenience for working entirely client-side.
+      </p>
+      <p>
+        Once a file is selected, open-context walks it through four visible stages — reading,
+        parsing, normalizing, and complete — the same pipeline stages shown on the
+        <a class="inline-link" href="/blog/conversion-pipeline-explained/">Pipeline page</a>. If the
+        file isn't valid JSON, or doesn't look like a ChatGPT export, you get a specific error
+        message instead of a silent failure or a crash.
+      </p>
+
+      <h2>Reviewing what came in</h2>
+      <h3>Searching by title</h3>
+      <p>
+        A search box above the conversation list filters by title with a case-insensitive substring
+        match. It's a fast way to narrow a large export down to a handful of candidates — searching
+        "resume," for instance, surfaces every conversation with that word in its title — but it
+        only looks at titles, not message text.
+      </p>
+      <h3>Expanding a thread to read it</h3>
+      <p>
+        Clicking a conversation's title (or its expand arrow) renders every message in that thread
+        in order, each one labeled by role and bordered in a different color for user, assistant, or
+        system turns. Long messages are truncated to 500 characters in this preview purely for
+        display — the full text stays in memory and is what actually gets written if that
+        conversation is selected for export.
+      </p>
+
+      <h2>Selecting exactly what migrates</h2>
+      <h3>Toggle one, or select and deselect all at once</h3>
+      <p>
+        Every conversation a file produces starts out checked. Uncheck one card's checkbox to
+        exclude just that conversation, or use the "Select all" / "Deselect all" toggle above the
+        list to flip every visible conversation at once. A running counter — "<em>N / total
+        selected</em>" — keeps track of exactly how many are currently in scope.
+      </p>
+      <h3>Deleting versus deselecting</h3>
+      <p>
+        Deselecting is reversible: the conversation stays in the list and can be checked again at
+        any point before you export. Clicking a card's delete button is not — it removes that
+        conversation from the session's working set entirely, and the only way back is re-uploading
+        the original export file. If you're unsure whether to keep a conversation, deselect it
+        rather than delete it.
+      </p>
+
+      <h2>From review to export</h2>
+      <p>
+        Everything you leave checked here is exactly what feeds the next step. Each vendor exporter
+        — Claude, ChatGPT, and Gemini — independently filters the conversation list down to the ones
+        marked <code>selected</code> before building its preferences, memory, or custom-instructions
+        output, so a conversation you uncheck on this page simply never appears in any export,
+        regardless of which vendor you target on the
+        <a class="inline-link" href="/blog/export-claude-preferences-chatgpt-gemini/">Export
+        page</a> afterward.
+      </p>
+      <p>
+        This is also the one point in the whole pipeline where you're looking at raw conversation
+        content rather than a summary of it. Reviewing here before exporting is the practical way to
+        keep a work project's chats out of a personal preferences file, or vice versa, without
+        editing JSON by hand.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">Upload your ChatGPT export and decide exactly what moves to Claude.</p>
+        <a href="/">Get started with open-context →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>Do I need to unzip my ChatGPT export before using the Conversations page?</h3>
+      <p>Yes. The Conversations page's file input only accepts a <code>.json</code> file, so extract <code>conversations.json</code> from the ChatGPT export ZIP first. The CLI's <code>convert</code> command is different — it reads the ZIP itself and extracts that file for you.</p>
+
+      <h3>Does open-context upload my conversations anywhere while I'm reviewing them?</h3>
+      <p>No. The file is read with the browser's <code>FileReader</code> API and parsed with <code>JSON.parse</code> directly in the page. Nothing is sent over the network during review or at any other point — open-context runs entirely locally.</p>
+
+      <h3>Can I search inside message content, not just conversation titles?</h3>
+      <p>No, the search box only filters by conversation title with a case-insensitive substring match. To check what a specific chat contains, expand its card and read the full thread instead.</p>
+
+      <h3>What's the difference between deselecting a conversation and deleting it?</h3>
+      <p>Deselecting unchecks a conversation so every exporter skips it when building Claude, ChatGPT, or Gemini output, but it stays visible in the list and can be reselected. Deleting removes it from the working set entirely, with no undo short of re-uploading the export.</p>
+
+      <h3>What happens to conversations I don't select?</h3>
+      <p>Nothing. open-context's exporters each filter conversations down to the ones marked selected before writing preferences or memory, so unselected conversations stay loaded in the browser but never appear in any export output.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>
