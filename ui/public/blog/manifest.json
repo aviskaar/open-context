@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "adding-new-vendor-exporter",
+      "title": "How to Add a New Vendor Exporter to open-context's Web UI",
+      "publishedAt": "2026-12-01",
+      "topicTag": "adding-new-vendor-exporter"
+    },
+    {
       "slug": "mcp-resources-vs-tools",
       "title": "MCP Resources vs. Tools: Why open-context Uses Only Tools",
       "publishedAt": "2026-11-27",
@@ -350,10 +356,6 @@
     }
   ],
   "backlog": [
-    {
-      "topicTag": "adding-new-vendor-exporter",
-      "workingTitle": "How to Add a New Vendor Exporter to open-context's Web UI"
-    },
     {
       "topicTag": "vitest-parser-fixtures",
       "workingTitle": "How open-context Tests Its ChatGPT Parser With Vitest Fixtures"

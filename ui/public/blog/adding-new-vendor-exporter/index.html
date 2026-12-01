@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>How to Add a New Vendor Exporter to open-context's Web UI</title>
+  <meta name="description" content="Add a new AI vendor to open-context's export UI with one VendorExporter interface and a registry entry — the vendor grid updates with zero JSX changes." />
+  <link rel="canonical" href="https://open-context.dev/blog/adding-new-vendor-exporter/" />
+  <meta property="og:title" content="How to Add a New Vendor Exporter to open-context's Web UI" />
+  <meta property="og:description" content="Add a new AI vendor to open-context's export UI with one VendorExporter interface and a registry entry — the vendor grid updates with zero JSX changes." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/adding-new-vendor-exporter/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-12-01" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="How to Add a New Vendor Exporter to open-context's Web UI" />
+  <meta name="twitter:description" content="Implement one VendorExporter interface, register it, and open-context's vendor grid picks up the new AI target automatically — no JSX edits required." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "How to Add a New Vendor Exporter to open-context's Web UI",
+        "description": "Add a new AI vendor to open-context's export UI with one VendorExporter interface and a registry entry — the vendor grid updates with zero JSX changes.",
+        "datePublished": "2026-12-01",
+        "dateModified": "2026-12-01",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/adding-new-vendor-exporter/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Do I need to edit VendorExport.tsx to show a new vendor card?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. VendorExport.tsx builds its vendor grid from Object.values(exporters), so any exporter you register in ui/src/exporters/index.ts appears automatically with no JSX changes." }
+          },
+          {
+            "@type": "Question",
+            "name": "Why do I need to update the VendorId type before writing the exporter?",
+            "acceptedAnswer": { "@type": "Answer", "text": "VendorId is a TypeScript union ('claude' | 'chatgpt' | 'gemini' | 'generic') used across ExportResult, VendorInfo, and the UI's selectedVendor state. Adding your vendor's id to that union first means TypeScript catches any missing wiring immediately." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can an exporter return different output for preferences-only versus full conversations?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. The VendorExporter interface defines exportPreferences and exportConversations as two separate methods, and VendorExport.tsx calls whichever one fits based on whether any conversations are loaded." }
+          },
+          {
+            "@type": "Question",
+            "name": "Does a new exporter make any network calls?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. Every exporter in open-context is a pure function that transforms the in-memory UserPreferences and NormalizedConversation objects into strings. There is no network call in the export path." }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I test a new vendor exporter?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Follow the existing pattern in ui/src/exporters/__tests__/: each exporter (claude.test.ts, chatgpt.test.ts, gemini.test.ts) builds a mock UserPreferences object and asserts on the returned files array, with no mocking required since exporters have no external dependencies." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">December 1, 2026 · 6 min read</div>
+      <h1>How to Add a New Vendor Exporter to open-context's Web UI</h1>
+
+      <p class="lead">
+        Adding a new AI vendor to open-context's export UI takes exactly one new file: an object
+        that implements the <code>VendorExporter</code> interface, registered in
+        <code>ui/src/exporters/index.ts</code>. The vendor selection grid in
+        <code>VendorExport.tsx</code> builds itself from that registry, so a correctly registered
+        exporter shows up with its own card, badges, and preview automatically — no component
+        changes required.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li>A new vendor exporter is one TypeScript file plus two one-line registrations — no UI component edits.</li>
+          <li><code>VendorExport.tsx</code> renders its vendor grid from <code>Object.values(exporters)</code>, so registering an exporter is what makes its card appear.</li>
+          <li>Every exporter implements the same shape: an <code>info</code> object plus <code>exportPreferences()</code> and <code>exportConversations()</code>, both returning an <code>ExportResult</code>.</li>
+          <li>The vendor's id has to be added to the <code>VendorId</code> union in <code>ui/src/types/preferences.ts</code> first, so TypeScript flags anywhere it's missing.</li>
+          <li>Exporters are pure functions with no network calls — they only transform in-memory preferences and conversations into strings.</li>
+        </ul>
+      </div>
+
+      <h2>What the VendorExporter interface actually requires</h2>
+      <p>
+        Every export target in open-context — Claude, ChatGPT, Gemini today — implements the same
+        small interface, defined in <code>ui/src/exporters/base.ts</code>:
+      </p>
+      <pre><code>export interface VendorExporter {
+  info: VendorInfo;
+  exportPreferences(preferences: UserPreferences): ExportResult;
+  exportConversations(
+    conversations: NormalizedConversation[],
+    preferences: UserPreferences
+  ): ExportResult;
+}</code></pre>
+      <p>
+        <code>info</code> is the metadata the UI reads to draw the vendor's card: its id, display
+        name, one-line description, and three booleans (<code>supportsPreferences</code>,
+        <code>supportsMemory</code>, <code>supportsConversationImport</code>) that drive the badges
+        shown on the card. <code>exportPreferences</code> and <code>exportConversations</code> both
+        return an <code>ExportResult</code> — a <code>vendorId</code> plus an array of
+        <code>{ filename, content, description }</code> files, which is exactly what
+        <code>ExportPreview</code> renders with download, copy, and preview buttons.
+      </p>
+
+      <h2>Three files to touch — and the one you don't have to</h2>
+
+      <h3>1. Add the vendor's id to VendorId</h3>
+      <p>
+        <code>VendorId</code> in <code>ui/src/types/preferences.ts</code> is a closed union:
+      </p>
+      <pre><code>export type VendorId = 'claude' | 'chatgpt' | 'gemini' | 'generic';</code></pre>
+      <p>
+        Add your vendor's id here first (for example <code>'perplexity'</code>). This is what makes
+        TypeScript flag every place that needs to know about the new vendor — the exporter's own
+        <code>vendorId</code> fields, the registry, and anywhere <code>selectedVendor</code> state
+        gets typed in <code>VendorExport.tsx</code>.
+      </p>
+
+      <h3>2. Write the exporter</h3>
+      <p>
+        Create <code>ui/src/exporters/&lt;vendor&gt;.ts</code> following the shape of
+        <code>claude.ts</code> or <code>gemini.ts</code>: a module-level <code>info</code> constant,
+        one or more small builder functions that turn <code>UserPreferences</code> fields into
+        plain strings, and an exported object implementing <code>VendorExporter</code>:
+      </p>
+      <pre><code>export const perplexityExporter: VendorExporter = {
+  info: {
+    id: 'perplexity',
+    name: 'Perplexity',
+    description: 'Export as Perplexity Space custom instructions',
+    supportsPreferences: true,
+    supportsMemory: false,
+    supportsConversationImport: false,
+  },
+  exportPreferences(preferences) {
+    return {
+      vendorId: 'perplexity',
+      files: [{
+        filename: 'perplexity-instructions.txt',
+        content: buildPerplexityInstructions(preferences),
+        description: 'Custom instructions for a Perplexity Space',
+      }],
+    };
+  },
+  exportConversations(conversations, preferences) {
+    // Perplexity doesn't support memory import — reuse the preferences export.
+    return this.exportPreferences(preferences);
+  },
+};</code></pre>
+      <p>
+        Note the last method: <code>supportsMemory: false</code> is just a UI hint for the badge.
+        <code>exportConversations</code> is still required by the interface, so a vendor that has
+        nothing useful to say about conversation history can simply delegate back to
+        <code>exportPreferences</code>, the same way a vendor with nothing to export at all would
+        return an empty <code>files</code> array rather than throwing.
+      </p>
+
+      <h3>3. Register it in the exporters index</h3>
+      <p>
+        <code>ui/src/exporters/index.ts</code> is the single source of truth the rest of the app
+        reads from:
+      </p>
+      <pre><code>export const exporters: Record&lt;string, VendorExporter&gt; = {
+  claude: claudeExporter,
+  chatgpt: chatgptExporter,
+  gemini: geminiExporter,
+  perplexity: perplexityExporter, // add this line
+};</code></pre>
+      <p>That one line is the entire integration point. Nothing else imports the exporters directly.</p>
+
+      <h3>What you don't need to touch: VendorExport.tsx</h3>
+      <p>
+        This is the part that surprises people porting an exporter pattern from another codebase:
+        open-context's vendor grid isn't a hand-written list of cards. It's generated at render
+        time:
+      </p>
+      <pre><code>const vendorList = Object.values(exporters).map((e) => e.info);</code></pre>
+      <p>
+        Because the grid, the badges, the "Generate &lt;Vendor&gt; Export" button label, and the
+        <a class="inline-link" href="/blog/preferences-editor-sections/">preferences data</a> it
+        reads from are all driven by that one array, registering the exporter in step 3 is what
+        actually makes the card appear — there's no separate markup to add or forget to update.
+      </p>
+
+      <h2>Testing your exporter</h2>
+      <p>
+        Each existing exporter has a matching test file under
+        <code>ui/src/exporters/__tests__/</code> (<code>claude.test.ts</code>,
+        <code>chatgpt.test.ts</code>, <code>gemini.test.ts</code>). They all follow the same
+        pattern: construct a mock <code>UserPreferences</code> object by hand, call
+        <code>exportPreferences</code> and <code>exportConversations</code>, and assert on the
+        shape and content of the returned <code>files</code> array. Because exporters are pure
+        functions with no I/O, there's nothing to mock — run <code>npm run test</code> from
+        <code>ui/</code> once your test file exists and it slots straight into the existing suite.
+      </p>
+
+      <h2>Where this fits in open-context's architecture</h2>
+      <p>
+        Exporters sit at the very end of the data flow, after everything else in open-context has
+        already done its work. A ChatGPT export gets parsed and normalized into conversations, the
+        <a class="inline-link" href="/blog/export-claude-preferences-chatgpt-gemini/">Preferences
+        Editor</a> builds the <code>UserPreferences</code> tree, and only then does an exporter
+        turn both into vendor-specific text. That separation is why adding a vendor never means
+        touching the parser, the pipeline, or the MCP context store — an exporter only ever
+        consumes data that already exists in the app's React Context state.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">See the existing exporters and vendor grid in open-context's source.</p>
+        <a href="/">Get started with open-context →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>Do I need to edit VendorExport.tsx to show a new vendor card?</h3>
+      <p>No. VendorExport.tsx builds its vendor grid from Object.values(exporters), so any exporter you register in ui/src/exporters/index.ts appears automatically with no JSX changes.</p>
+
+      <h3>Why do I need to update the VendorId type before writing the exporter?</h3>
+      <p>VendorId is a TypeScript union (<code>'claude' | 'chatgpt' | 'gemini' | 'generic'</code>) used across ExportResult, VendorInfo, and the UI's selectedVendor state. Adding your vendor's id to that union first means TypeScript catches any missing wiring immediately.</p>
+
+      <h3>Can an exporter return different output for preferences-only versus full conversations?</h3>
+      <p>Yes. The VendorExporter interface defines exportPreferences and exportConversations as two separate methods, and VendorExport.tsx calls whichever one fits based on whether any conversations are loaded.</p>
+
+      <h3>Does a new exporter make any network calls?</h3>
+      <p>No. Every exporter in open-context is a pure function that transforms the in-memory UserPreferences and NormalizedConversation objects into strings. There is no network call in the export path.</p>
+
+      <h3>How do I test a new vendor exporter?</h3>
+      <p>Follow the existing pattern in ui/src/exporters/__tests__/: each exporter (claude.test.ts, chatgpt.test.ts, gemini.test.ts) builds a mock UserPreferences object and asserts on the returned files array, with no mocking required since exporters have no external dependencies.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>
