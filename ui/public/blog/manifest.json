@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "testing-chatgpt-parser-vitest",
+      "title": "How open-context Tests Its ChatGPT Parser With Vitest",
+      "publishedAt": "2026-12-03",
+      "topicTag": "vitest-parser-fixtures"
+    },
+    {
       "slug": "adding-new-vendor-exporter",
       "title": "How to Add a New Vendor Exporter to open-context's Web UI",
       "publishedAt": "2026-12-01",
@@ -356,10 +362,6 @@
     }
   ],
   "backlog": [
-    {
-      "topicTag": "vitest-parser-fixtures",
-      "workingTitle": "How open-context Tests Its ChatGPT Parser With Vitest Fixtures"
-    },
     {
       "topicTag": "db-status-adapters-cli",
       "workingTitle": "Checking Your MCP Database Backend With opencontext db status"

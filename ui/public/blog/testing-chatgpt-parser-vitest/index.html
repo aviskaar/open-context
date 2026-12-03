@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>How open-context Tests Its ChatGPT Parser With Vitest</title>
+  <meta name="description" content="How open-context unit-tests its ChatGPT conversation parser with Vitest: inline fixture builders, temp files, and edge cases like cycles and missing nodes." />
+  <link rel="canonical" href="https://open-context.dev/blog/testing-chatgpt-parser-vitest/" />
+  <meta property="og:title" content="How open-context Tests Its ChatGPT Parser With Vitest" />
+  <meta property="og:description" content="How open-context unit-tests its ChatGPT conversation parser with Vitest: inline fixture builders, temp files, and edge cases like cycles and missing nodes." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/testing-chatgpt-parser-vitest/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-12-03" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="How open-context Tests Its ChatGPT Parser With Vitest" />
+  <meta name="twitter:description" content="Inline fixture builders, real temp files, and adversarial tree shapes — how open-context's ChatGPT parser test suite is actually structured." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "How open-context Tests Its ChatGPT Parser With Vitest",
+        "description": "How open-context unit-tests its ChatGPT conversation parser with Vitest: inline fixture builders, temp files, and edge cases like cycles and missing nodes.",
+        "datePublished": "2026-12-03",
+        "dateModified": "2026-12-03",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/testing-chatgpt-parser-vitest/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does open-context's ChatGPT parser test suite use real ChatGPT export files?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. Every fixture is a small synthetic object built directly in the test file through helper functions like createMessage. No real conversation data is ever checked into the repository, in line with the project's rule against using real user content in tests." }
+          },
+          {
+            "@type": "Question",
+            "name": "Why doesn't the ChatGPT parser have a tests/fixtures/chatgpt/ directory?",
+            "acceptedAnswer": { "@type": "Answer", "text": "The current suite constructs every fixture inline instead of loading static JSON files. open-context's own contributor guide recommends a tests/fixtures/<provider>/ directory for new source parsers going forward, so that pattern may still land for ChatGPT or future providers like Gemini." }
+          },
+          {
+            "@type": "Question",
+            "name": "How does the parser avoid infinite loops on malformed ChatGPT exports?",
+            "acceptedAnswer": { "@type": "Answer", "text": "walkMessageTree tracks visited node IDs in a Set and skips any ID it has already processed. A dedicated test gives a node a child reference that points back to an already-visited node and asserts the walk still terminates with the correct result." }
+          },
+          {
+            "@type": "Question",
+            "name": "What testing framework does open-context use?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Vitest, run with npm test (vitest run). The CLI and MCP server test run excludes the ui/ directory, and code coverage is scoped to src/**/*.ts using the v8 coverage provider." }
+          },
+          {
+            "@type": "Question",
+            "name": "Do the ChatGPT parser tests touch the real filesystem?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes, for parseConversations. The suite writes synthetic JSON into a real temporary directory with Node's fs module and reads it back through the actual parsing code path. The lower-level tree-walking and content-extraction methods are tested directly against in-memory objects instead." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">December 3, 2026 · 6 min read</div>
+      <h1>How open-context Tests Its ChatGPT Parser With Vitest</h1>
+
+      <p class="lead">
+        open-context tests its ChatGPT conversation parser with Vitest by constructing fixture
+        data inline — plain <code>Message</code> and <code>MessageNode</code> objects built
+        through small helper functions — rather than loading static JSON fixture files from
+        disk. The suite in <code>tests/parsers/chatgpt.test.ts</code> covers both of ChatGPT's
+        export shapes, adversarial message-tree structures like cycles and missing nodes, and
+        multimodal content extraction, all without a single checked-in fixture file.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li>open-context's ChatGPT parser tests build every fixture inline — plain JS objects passed through helper functions like <code>createMessage</code> — instead of loading static JSON files from disk.</li>
+          <li><code>walkMessageTree</code> is tested against adversarial tree shapes, including a circular children reference, using a visited-node <code>Set</code> to guarantee the traversal terminates.</li>
+          <li>File-parsing tests write synthetic export data into a real temporary directory with Node's <code>fs</code> module and read it back through the actual <code>parseConversations</code> code path, not a mock.</li>
+          <li>Vitest's config excludes <code>ui/**</code> from the backend test run and scopes v8 coverage to <code>src/**/*.ts</code>, keeping CLI/MCP and frontend coverage separate.</li>
+          <li>open-context's own contributor guide recommends a <code>tests/fixtures/&lt;provider&gt;/</code> directory for new parsers — a slightly different pattern than the inline fixtures the shipped ChatGPT suite uses today.</li>
+        </ul>
+      </div>
+
+      <h2>Why a ChatGPT export parser needs more than happy-path tests</h2>
+      <p>
+        A ChatGPT data export doesn't hand you a flat list of messages. <code>conversations.json</code>
+        can arrive as either a top-level array or an object with a <code>conversations</code>
+        property, and each conversation stores its messages as a mapping of node ID to
+        <code>MessageNode</code> rather than an ordered array. Nodes form a tree, because ChatGPT
+        lets you regenerate a response and branch — and that tree can contain null message nodes
+        for the synthetic root, system-prompt nodes that should be skipped, and multimodal content
+        where image attachments sit alongside text in the same <code>parts</code> array.
+      </p>
+      <p>
+        CLAUDE.md's own conventions call for handling malformed export data gracefully, since
+        users may have partial or corrupted exports — so the parser in <code>src/parsers/chatgpt.ts</code>
+        can't assume any of that structure is well-formed. That's the real reason the test suite
+        spends so much effort on edge cases rather than a single golden-path test.
+      </p>
+
+      <h2>Inline fixtures instead of fixture files</h2>
+      <p>
+        Open <code>tests/parsers/chatgpt.test.ts</code> and you won't find an import pulling in a
+        sample <code>conversations.json</code>. Every fixture is built on the spot. A small
+        <code>createMessage</code> helper at the bottom of the file returns a fully typed
+        <code>Message</code> from just an id, a role, and a text string, and individual tests
+        override <code>content</code> or <code>metadata</code> directly when they need an edge
+        case, like a multimodal part or an attachment:
+      </p>
+      <pre><code>function createMessage(id: string, role: 'user' | 'assistant' | 'system' | 'tool', text: string): Message {
+  return {
+    id,
+    author: { role },
+    create_time: 1700000000,
+    content: { content_type: 'text', parts: text ? [text] : [] },
+    status: 'finished_successfully',
+    weight: 1,
+    metadata: {},
+    recipient: 'all',
+  };
+}</code></pre>
+      <p>
+        For the one method that actually touches the filesystem, <code>parseConversations</code>,
+        the suite goes a step further than in-memory objects. A <code>beforeEach</code> hook
+        creates a real temporary directory with <code>mkdirSync</code> under <code>os.tmpdir()</code>,
+        and an <code>afterEach</code> hook removes it with <code>rmSync</code>. Tests then call
+        <code>writeFileSync</code> to drop a synthetic export into that directory and call
+        <code>parser.parseConversations()</code> on the real path, so the method is exercised
+        against actual file reads and JSON parsing, not a mock.
+      </p>
+      <p>
+        That's a slightly different pattern from the one <a class="inline-link" href="/blog/conversion-pipeline-explained/">open-context's own conversion-pipeline guide</a>
+        and CLAUDE.md describe for future work. CLAUDE.md's checklist for adding a new source
+        provider lists "add sample fixture data in <code>tests/fixtures/&lt;provider&gt;/</code>"
+        as a step, implying a directory of static sample export files. The shipped ChatGPT suite
+        doesn't use that directory today — it builds every fixture programmatically instead,
+        which keeps the test data next to the assertions that use it and avoids checking large
+        JSON blobs into the repository.
+      </p>
+
+      <h2>What the suite actually covers</h2>
+
+      <h3>Two valid export shapes</h3>
+      <p>
+        <code>parseConversations</code> has to accept both formats ChatGPT has shipped: an array
+        at the top level, and an object with a <code>conversations</code> array inside it. The
+        suite asserts both normalize to the same accessible array, and that a plain object
+        missing the <code>conversations</code> key throws a specific
+        <code>Failed to parse conversations.json: Invalid conversations.json format</code> error
+        rather than failing silently.
+      </p>
+      <p>
+        One test goes further and mocks <code>JSON.parse</code> to throw a raw string instead of
+        an <code>Error</code> object, then asserts the parser still surfaces that value unchanged.
+        That exercises the catch block's <code>instanceof Error</code> check directly — it can't
+        silently swallow a non-<code>Error</code> throw.
+      </p>
+
+      <h3>Walking the message tree without getting stuck</h3>
+      <p>
+        <code>walkMessageTree</code> finds the single node whose <code>parent</code> is
+        <code>null</code>, then walks the tree breadth-first with a queue array and a visited
+        <code>Set</code>. The tests check that it returns an empty array when no root exists,
+        that it skips nodes with no message content, and that it drops system-role messages
+        entirely.
+      </p>
+      <p>
+        The most pointed test in the file gives a node a child ID that points back to the root
+        it's already visited. Without the visited <code>Set</code>, that would loop forever,
+        walking the same two nodes back and forth. The test asserts the walk still terminates and
+        returns exactly one message — proving the cycle guard actually works, rather than just
+        being present in the code.
+      </p>
+
+      <h3>Extracting text and images from multimodal content</h3>
+      <p>
+        <code>extractTextContent</code> and <code>extractImages</code> are tested separately from
+        the tree walk. <code>extractTextContent</code> has to handle a direct <code>text</code>
+        field, a <code>parts</code> array joined with newlines, and a <code>parts</code> array
+        where some entries are plain strings and others are image objects — it filters out
+        anything that isn't a string before joining. <code>extractImages</code> mirrors that: it
+        pulls <code>asset_pointer</code> values out of <code>parts</code> and separately scans
+        <code>metadata.attachments</code> for anything whose <code>mimeType</code> starts with
+        <code>image/</code>, filtering out non-image attachments like a PDF.
+      </p>
+
+      <h2>Running it yourself</h2>
+      <p>
+        The CLI and MCP suite runs under <code>vitest.config.ts</code>, which sets
+        <code>globals: true</code>, excludes <code>ui/**</code> and <code>node_modules/**</code>
+        from the run, and scopes v8 coverage to <code>src/**/*.ts</code> while excluding pure
+        entry points and type declarations like <code>src/index.ts</code> and
+        <code>src/parsers/types.ts</code>. Run it with:
+      </p>
+      <pre><code>npm test              # vitest run
+npm run test:coverage # vitest run --coverage</code></pre>
+      <p>
+        Want to see the whole pipeline these parser tests are guarding, not just the parsing
+        step? The <a class="inline-link" href="/blog/conversion-pipeline-explained/">conversion
+        pipeline walkthrough</a> covers what happens to a message after it leaves
+        <code>walkMessageTree</code>.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">See the parser these tests cover in action on your own ChatGPT export.</p>
+        <a href="/">Get started with open-context →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>Does open-context's ChatGPT parser test suite use real ChatGPT export files?</h3>
+      <p>No. Every fixture is a small synthetic object built directly in the test file through helper functions like <code>createMessage</code>. No real conversation data is ever checked into the repository, in line with the project's rule against using real user content in tests.</p>
+
+      <h3>Why doesn't the ChatGPT parser have a tests/fixtures/chatgpt/ directory?</h3>
+      <p>The current suite constructs every fixture inline instead of loading static JSON files. open-context's own contributor guide recommends a <code>tests/fixtures/&lt;provider&gt;/</code> directory for new source parsers going forward, so that pattern may still land for ChatGPT or future providers like Gemini.</p>
+
+      <h3>How does the parser avoid infinite loops on malformed ChatGPT exports?</h3>
+      <p><code>walkMessageTree</code> tracks visited node IDs in a <code>Set</code> and skips any ID it has already processed. A dedicated test gives a node a child reference that points back to an already-visited node and asserts the walk still terminates with the correct result.</p>
+
+      <h3>What testing framework does open-context use?</h3>
+      <p>Vitest, run with <code>npm test</code> (<code>vitest run</code>). The CLI and MCP server test run excludes the <code>ui/</code> directory, and code coverage is scoped to <code>src/**/*.ts</code> using the v8 coverage provider.</p>
+
+      <h3>Do the ChatGPT parser tests touch the real filesystem?</h3>
+      <p>Yes, for <code>parseConversations</code>. The suite writes synthetic JSON into a real temporary directory with Node's <code>fs</code> module and reads it back through the actual parsing code path. The lower-level tree-walking and content-extraction methods are tested directly against in-memory objects instead.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>
