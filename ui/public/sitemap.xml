@@ -11,6 +11,12 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://open-context.dev/blog/db-status-adapters-cli/</loc>
+    <lastmod>2026-12-05</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://open-context.dev/blog/testing-chatgpt-parser-vitest/</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>monthly</changefreq>

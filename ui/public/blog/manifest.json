@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "db-status-adapters-cli",
+      "title": "Checking Your MCP Database With opencontext db status",
+      "publishedAt": "2026-12-05",
+      "topicTag": "db-status-adapters-cli"
+    },
+    {
       "slug": "testing-chatgpt-parser-vitest",
       "title": "How open-context Tests Its ChatGPT Parser With Vitest",
       "publishedAt": "2026-12-03",
@@ -362,10 +368,6 @@
     }
   ],
   "backlog": [
-    {
-      "topicTag": "db-status-adapters-cli",
-      "workingTitle": "Checking Your MCP Database Backend With opencontext db status"
-    },
     {
       "topicTag": "dynamodb-consistent-reads",
       "workingTitle": "Why open-context's DynamoDB Adapter Forces Consistent Reads"

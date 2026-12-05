@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>Checking Your MCP Database With opencontext db status</title>
+  <meta name="description" content="Run `opencontext db status` to see exactly which database your MCP context store is using, where that setting came from, and how many contexts it holds." />
+  <link rel="canonical" href="https://open-context.dev/blog/db-status-adapters-cli/" />
+  <meta property="og:title" content="Checking Your MCP Database With opencontext db status" />
+  <meta property="og:description" content="Run `opencontext db status` to see exactly which database your MCP context store is using, where that setting came from, and how many contexts it holds." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/db-status-adapters-cli/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-12-05" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Checking Your MCP Database With opencontext db status" />
+  <meta name="twitter:description" content="One command tells you which of open-context's 15 database backends your MCP server is actually using, and why." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "Checking Your MCP Database With opencontext db status",
+        "description": "Run `opencontext db status` to see exactly which database your MCP context store is using, where that setting came from, and how many contexts it holds.",
+        "datePublished": "2026-12-05",
+        "dateModified": "2026-12-05",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/db-status-adapters-cli/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What does opencontext db status actually show?",
+            "acceptedAnswer": { "@type": "Answer", "text": "It prints the current connection string (with any credentials redacted), where that value came from — an environment variable, a saved config file, or the default — the adapter that's handling it, and a live count of how many contexts and bubbles are stored." }
+          },
+          {
+            "@type": "Question",
+            "name": "Which setting wins if I set OPENCONTEXT_DB_URL and also ran db use?",
+            "acceptedAnswer": { "@type": "Answer", "text": "The OPENCONTEXT_DB_URL environment variable always wins. It is checked first and marked locked, specifically so a container's environment can override whatever a user previously saved from the CLI or settings page." }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I know if a database driver is actually installed?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Run `opencontext db adapters`. It lists every supported backend with a checkmark if its optional peer dependency is already in node_modules, or an `npm install` command if it isn't." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can db status accidentally print my database password?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. Every connection string is passed through redactDsn() before it is displayed, logged, or returned from the REST API, so credentials never appear in terminal output, logs, or the settings UI." }
+          },
+          {
+            "@type": "Question",
+            "name": "Does running db status modify my data or connection?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. It only opens a read-only connection to list existing contexts and bubbles, then closes it. Nothing is written, and your saved configuration is left untouched." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">December 5, 2026 · 6 min read</div>
+      <h1>Checking Your MCP Database With opencontext db status</h1>
+
+      <p class="lead">
+        Run <code>opencontext db status</code> (or <code>npm run db -- status</code> in a source
+        checkout) to see exactly which database your MCP context store is using right now, where
+        that setting came from, and how many contexts and bubbles are already in it. It's the
+        fastest way to answer "wait, which database is Claude actually saving to?" without reading
+        a config file or an environment variable by hand.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li><code>opencontext db status</code> prints the active connection, its source, the adapter in use, and a live content count — all read-only.</li>
+          <li>Resolution order is fixed: <code>OPENCONTEXT_DB_URL</code> env var beats a saved config file, which beats the legacy <code>OPENCONTEXT_STORE_PATH</code>, which beats the default local JSON file.</li>
+          <li><code>opencontext db adapters</code> lists all 15 supported backends and marks which optional driver packages are actually installed.</li>
+          <li>Every connection string shown anywhere — CLI output, logs, the REST API — is passed through <code>redactDsn()</code> first, so credentials never leak into a terminal or a bug report.</li>
+          <li><code>db test &lt;url&gt;</code> validates a new backend before you commit to it with <code>db use &lt;url&gt;</code>, and <code>db reset</code> always gets you back to the default.</li>
+        </ul>
+      </div>
+
+      <h2>Why "which database am I using" needs its own command</h2>
+      <p>
+        open-context's MCP context store is <a class="inline-link" href="/blog/byodb-architecture-overview/">bring-your-own-database</a>
+        by design — the same <code>save_context</code> / <code>recall_context</code> tools run
+        unmodified against a local JSON file, SQLite, Postgres, MongoDB, DynamoDB, or eleven other
+        backends. That flexibility has one cost: it's no longer obvious, just by looking at a
+        running MCP server, which store it's actually talking to. A container might override it
+        with an environment variable. A teammate might have pointed it at a shared Postgres
+        instance last week and forgotten to mention it. <code>opencontext db status</code> exists
+        to answer that question in one line, without guessing.
+      </p>
+
+      <h2>What db status actually shows</h2>
+      <p>
+        Run it from a source checkout with <code>npm run db -- status</code>, or with the built
+        binary as <code>opencontext db status</code>. The command does four things, in order:
+      </p>
+      <ol>
+        <li>Resolves the active connection string via <code>resolveDatabase()</code>.</li>
+        <li>Prints that connection <strong>redacted</strong>, plus which source it resolved from.</li>
+        <li>Opens the store and reports the adapter's label (e.g. "SQLite", "MongoDB").</li>
+        <li>Lists how many contexts and bubbles are currently stored, then closes the connection.</li>
+      </ol>
+      <pre><code>$ opencontext db status
+
+opencontext database
+
+  Connection   json:///home/you/.opencontext/contexts.json
+  Source       default
+  Adapter      JSON file
+  Status       connected
+  Contents     14 contexts, 3 bubbles</code></pre>
+      <p>
+        If the connection fails — wrong credentials, unreachable host, a database that doesn't
+        exist yet — <code>status</code> reports <code>not connected</code> and prints the
+        underlying error instead of crashing, so a broken <code>OPENCONTEXT_DB_URL</code> in a
+        container's environment is easy to diagnose from the logs alone.
+      </p>
+
+      <h2>How opencontext decides which backend to use</h2>
+      <p>
+        <code>resolveDatabase()</code> checks four places, in a fixed order, and stops at the
+        first one that's set:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Order</th><th>Source</th><th>Set by</th><th>Locked?</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td><code>env</code></td><td><code>OPENCONTEXT_DB_URL</code> environment variable</td><td>Yes</td></tr>
+            <tr><td>2</td><td><code>config-file</code></td><td><code>opencontext db use &lt;url&gt;</code>, saved to <code>~/.opencontext/config.json</code></td><td>No</td></tr>
+            <tr><td>3</td><td><code>legacy-store-path</code></td><td><code>OPENCONTEXT_STORE_PATH</code> (maps onto the JSON adapter)</td><td>Yes</td></tr>
+            <tr><td>4</td><td><code>default</code></td><td>Nothing set — falls back to <code>~/.opencontext/contexts.json</code></td><td>No</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        The environment variable wins deliberately: a Docker container or CI pipeline needs to be
+        able to override whatever a user previously saved from the CLI or the web UI's settings
+        page, without that saved value fighting back. <code>db status</code>'s <code>Source</code>
+        line tells you exactly which of these four rules fired, so a mismatch between what you
+        expect and what's running is usually a one-line answer.
+      </p>
+
+      <h2>Listing every backend with db adapters</h2>
+      <p>
+        <code>opencontext db adapters</code> answers a related but different question: not "which
+        one is active" but "which ones <em>could</em> I use right now." It walks the full list of
+        15 supported schemes and checks whether each one's optional driver package is actually
+        installed in <code>node_modules</code>:
+      </p>
+      <pre><code>$ opencontext db adapters
+
+Supported databases
+
+  ✓ JSON file                 json:///path/to/contexts.json
+  ✓ SQLite                    sqlite:///path/to/opencontext.db
+  · PostgreSQL                postgres://USER:PASSWORD@HOST:5432/DATABASE  npm install pg
+  · MongoDB                   mongodb://USER:PASSWORD@HOST:27017/DATABASE  npm install mongodb
+  · Amazon DynamoDB           dynamodb://REGION/TABLE  npm install @aws-sdk/client-dynamodb
+  ...
+
+  ✓ ready    · driver not installed</code></pre>
+      <p>
+        JSON and SQLite are always marked ready because they need nothing beyond Node itself —
+        SQLite uses Node's built-in <code>node:sqlite</code> module, which shipped as a release
+        candidate in the Node 25/26 line before stabilizing, per the
+        <a class="inline-link" href="https://nodejs.org/api/sqlite.html" target="_blank" rel="noopener noreferrer">Node.js SQLite docs</a>.
+        Every other backend — Postgres, MySQL, MongoDB, Redis, DynamoDB, Firestore, and the rest —
+        is an optional <code>peerDependency</code>: nothing is pulled into <code>node_modules</code>
+        until you actually need that backend, which is also why <code>npm install</code> doesn't
+        drag in fifteen database drivers you'll never touch.
+      </p>
+
+      <h2>Testing and switching backends without downtime</h2>
+      <p>
+        Two more <code>db</code> subcommands round out the workflow. <code>db test &lt;url&gt;</code>
+        opens a connection, pings it, and closes it again — nothing is saved, so it's safe to try
+        a connection string you're not sure about yet:
+      </p>
+      <pre><code>$ opencontext db test postgres://user:pass@localhost:5432/opencontext
+✓ Connected to PostgreSQL at localhost:5432/opencontext</code></pre>
+      <p>
+        <code>db use &lt;url&gt;</code> does the same ping-first check, then persists the
+        connection string to <code>~/.opencontext/config.json</code> only if it succeeds — a typo'd
+        password or an unreachable host can't leave the CLI or MCP server pointed at a backend
+        that doesn't work. <code>db reset</code> deletes that saved value and falls straight back
+        to the default local JSON store.
+      </p>
+
+      <h2>Credentials never leak, even in status output</h2>
+      <p>
+        Every connection string that touches a terminal, a log line, or the REST API first passes
+        through <code>redactDsn()</code>. That's why <code>db status</code>'s <code>Connection</code>
+        line is safe to paste into a bug report or a Slack message — the password, API token, or
+        auth key embedded in a connection string is stripped before it's ever displayed. See
+        <a class="inline-link" href="/blog/dsn-connection-string-security/">how open-context redacts database credentials</a>
+        for the implementation details.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">Run your own MCP context store on any of 15 databases.</p>
+        <a href="/">Get started with open-context →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>What does opencontext db status actually show?</h3>
+      <p>It prints the current connection string (with any credentials redacted), where that value came from — an environment variable, a saved config file, or the default — the adapter that's handling it, and a live count of how many contexts and bubbles are stored.</p>
+
+      <h3>Which setting wins if I set OPENCONTEXT_DB_URL and also ran db use?</h3>
+      <p>The <code>OPENCONTEXT_DB_URL</code> environment variable always wins. It is checked first and marked locked, specifically so a container's environment can override whatever a user previously saved from the CLI or settings page.</p>
+
+      <h3>How do I know if a database driver is actually installed?</h3>
+      <p>Run <code>opencontext db adapters</code>. It lists every supported backend with a checkmark if its optional peer dependency is already in <code>node_modules</code>, or an <code>npm install</code> command if it isn't.</p>
+
+      <h3>Can db status accidentally print my database password?</h3>
+      <p>No. Every connection string is passed through <code>redactDsn()</code> before it is displayed, logged, or returned from the REST API, so credentials never appear in terminal output, logs, or the settings UI.</p>
+
+      <h3>Does running db status modify my data or connection?</h3>
+      <p>No. It only opens a read-only connection to list existing contexts and bubbles, then closes it. Nothing is written, and your saved configuration is left untouched.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>
