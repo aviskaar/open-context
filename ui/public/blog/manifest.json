@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "dynamodb-consistent-reads",
+      "title": "Why open-context's DynamoDB Adapter Forces Consistent Reads",
+      "publishedAt": "2026-12-07",
+      "topicTag": "dynamodb-consistent-reads"
+    },
+    {
       "slug": "db-status-adapters-cli",
       "title": "Checking Your MCP Database With opencontext db status",
       "publishedAt": "2026-12-05",
@@ -368,10 +374,6 @@
     }
   ],
   "backlog": [
-    {
-      "topicTag": "dynamodb-consistent-reads",
-      "workingTitle": "Why open-context's DynamoDB Adapter Forces Consistent Reads"
-    },
     {
       "topicTag": "absent-vs-null-invariant",
       "workingTitle": "Why undefined and null Aren't the Same in an MCP Context Store"

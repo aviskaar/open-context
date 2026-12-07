@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>Why open-context's DynamoDB Adapter Forces Consistent Reads</title>
+  <meta name="description" content="DynamoDB's default reads are eventually consistent. Here's why open-context's adapter sets ConsistentRead: true on every read, and what that costs in RCUs." />
+  <link rel="canonical" href="https://open-context.dev/blog/dynamodb-consistent-reads/" />
+  <meta property="og:title" content="Why open-context's DynamoDB Adapter Forces Consistent Reads" />
+  <meta property="og:description" content="DynamoDB's default reads are eventually consistent. Here's why open-context's adapter sets ConsistentRead: true on every read, and what that costs in RCUs." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/dynamodb-consistent-reads/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-12-07" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Why open-context's DynamoDB Adapter Forces Consistent Reads" />
+  <meta name="twitter:description" content="Why open-context sets ConsistentRead: true on every DynamoDB read, and what the read-your-writes guarantee actually costs." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "Why open-context's DynamoDB Adapter Forces Consistent Reads",
+        "description": "DynamoDB's default reads are eventually consistent. Here's why open-context's adapter sets ConsistentRead: true on every read, and what that costs in RCUs.",
+        "datePublished": "2026-12-07",
+        "dateModified": "2026-12-07",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/dynamodb-consistent-reads/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is DynamoDB's default read consistency model?",
+            "acceptedAnswer": { "@type": "Answer", "text": "DynamoDB defaults to eventually consistent reads: a GetItem or Query can be served by any replica of an item, including one that hasn't yet applied the most recent write. Strongly consistent reads, requested with ConsistentRead: true, always read from the item's primary copy." }
+          },
+          {
+            "@type": "Question",
+            "name": "Why can't open-context rely on DynamoDB's default consistency?",
+            "acceptedAnswer": { "@type": "Answer", "text": "open-context's store conformance suite requires read-your-writes across all 15 supported backends: a write must be visible to the very next read. With the default eventually consistent reads, a save_context call followed immediately by recall_context could come back empty." }
+          },
+          {
+            "@type": "Question",
+            "name": "Does ConsistentRead: true apply to writes as well as reads?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. DynamoDB writes (PutItem, DeleteItem) are always applied synchronously to an item's primary copy, so there's no eventually-consistent write mode to opt out of. The flag only matters on GetItem and Query, which is why open-context's driver sets it on exactly those two calls." }
+          },
+          {
+            "@type": "Question",
+            "name": "How much more does a strongly consistent read cost on DynamoDB?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Per AWS's documentation, a strongly consistent read consumes twice the read capacity of an eventually consistent read for the same item size. For a personal or small-team MCP context store, that doubled cost on a small number of reads is negligible." }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need AWS credentials to try the DynamoDB backend?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. open-context's test suite runs the DynamoDB driver against amazon/dynamodb-local in Docker, so you can point OPENCONTEXT_DB_URL at a local DynamoDB endpoint with placeholder credentials before ever touching a real AWS account." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">December 7, 2026 · 6 min read</div>
+      <h1>Why open-context's DynamoDB Adapter Forces Consistent Reads</h1>
+
+      <p class="lead">
+        DynamoDB's default read operation is eventually consistent, so a <code>GetItem</code> call made
+        immediately after a <code>PutItem</code> can return stale data, or nothing at all. open-context's
+        DynamoDB driver sets <code>ConsistentRead: true</code> on every read — both the point lookup and the
+        list query — so that saving a memory with the <code>save_context</code> MCP tool and recalling it a
+        moment later with <code>recall_context</code> never silently misses the write.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li>DynamoDB defaults to eventually consistent reads: a <code>GetItem</code> or <code>Query</code> can be answered by a replica that hasn't applied the latest write yet.</li>
+          <li>open-context's store conformance suite requires read-your-writes across all 15 backends, so the DynamoDB driver can't rely on that default.</li>
+          <li><code>src/store/drivers/dynamodb.ts</code> sets <code>ConsistentRead: true</code> on both the <code>GetCommand</code> (point lookup) and the <code>QueryCommand</code> (collection listing).</li>
+          <li>Writes don't need the flag — <code>PutCommand</code> and <code>DeleteCommand</code> are always applied to an item's primary copy, so only reads can lag.</li>
+          <li>The cost is real but small: AWS charges roughly double the read capacity for a strongly consistent read versus an eventually consistent one.</li>
+        </ul>
+      </div>
+
+      <h2>DynamoDB's default consistency doesn't match the store contract</h2>
+      <p>
+        DynamoDB replicates every item across multiple facilities for durability, and by default both
+        <code>GetItem</code> and <code>Query</code> can be answered by whichever replica responds fastest —
+        which isn't guaranteed to have applied the most recent write yet. That's the normal, documented
+        trade-off behind DynamoDB's
+        <a class="inline-link" href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html" target="_blank" rel="noopener noreferrer">eventually consistent read model</a>,
+        and for most workloads it's a fine default.
+      </p>
+      <p>
+        It isn't fine for open-context's context store. <code>tests/store/conformance.ts</code> — the suite
+        every one of the 15 supported backends must pass, and which CLAUDE.md is explicit must never be
+        weakened to make a backend pass — requires read-your-writes: a write has to be visible to the very
+        next read. Without the flag, a Claude conversation that calls <code>save_context</code> and then
+        <code>recall_context</code> a second later could get back nothing, which would look like a bug in
+        Claude's memory rather than a quirk of one database driver.
+      </p>
+
+      <h2>Where the flag actually lives</h2>
+      <p>
+        The fix is two call sites in <code>src/store/drivers/dynamodb.ts</code>. The point lookup:
+      </p>
+      <pre><code>async get(collection, id) {
+  const result = await documents.send(
+    new GetCommand({
+      TableName,
+      Key: { pk: PARTITION[collection], sk: id },
+      ConsistentRead: true,
+    }),
+  );
+  ...
+}</code></pre>
+      <p>and the collection listing, which paginates with <code>ExclusiveStartKey</code>:</p>
+      <pre><code>const result = await documents.send(
+  new QueryCommand({
+    TableName,
+    KeyConditionExpression: '#pk = :pk',
+    ExpressionAttributeNames: { '#pk': 'pk' },
+    ExpressionAttributeValues: { ':pk': PARTITION[collection] },
+    ConsistentRead: true,
+    ...(startKey ? { ExclusiveStartKey: startKey } : {}),
+  }),
+);</code></pre>
+      <p>
+        That <code>PARTITION</code> map is why the list query stays a <code>Query</code> instead of a full-table
+        <code>Scan</code>: contexts and bubbles share one table, split by a partition key of
+        <code>CONTEXT</code> or <code>BUBBLE</code>, so listing either collection only ever touches one
+        partition. Switching the access pattern from a scan to a query doesn't change the consistency
+        problem, though — the flag still has to be set explicitly on the query itself.
+      </p>
+
+      <h2>Why writes are left alone</h2>
+      <p>
+        <code>PutCommand</code> and <code>DeleteCommand</code> in the same file carry no
+        <code>ConsistentRead</code> option, and that's not an oversight. DynamoDB writes are always applied
+        synchronously to an item's primary copy before the call returns — there's no eventually-consistent
+        write mode to opt out of. The lag only exists on the read side, where <code>GetItem</code> and
+        <code>Query</code> can be served by any replica. That's also why the fix is scoped to exactly two
+        call sites instead of touching every operation in the driver.
+      </p>
+
+      <h2>What a strongly consistent read actually costs</h2>
+      <p>
+        According to AWS's own documentation, a strongly consistent read consumes twice the read capacity
+        of an eventually consistent read for the same item size — in provisioned mode that's 1 RCU per 4 KB
+        instead of 0.5, and on-demand pricing follows the same 2x ratio. The driver also creates its table
+        with <code>BillingMode: PAY_PER_REQUEST</code>, so cost tracks actual read volume rather than
+        reserved capacity. For a personal or small-team MCP memory store — a handful of
+        <code>save_context</code>/<code>recall_context</code> calls per conversation, not a high-throughput
+        production table — doubling a tiny number of read request units stays a tiny number. Correctness
+        was worth more than the difference.
+      </p>
+      <p>
+        One AWS limitation that doesn't end up mattering here: strongly consistent reads aren't available
+        against global secondary indexes. open-context's table has no GSI — every query runs against the
+        base table's partition key — so that restriction never comes into play.
+      </p>
+
+      <h2>The same contract, a different backend family</h2>
+      <p>
+        DynamoDB is one of five backends sharing <code>adapters/document.ts</code>'s <code>DocumentDriver</code>
+        interface, alongside MongoDB, Redis, Firestore, and the in-memory test driver — a small set of
+        <code>connect</code>/<code>get</code>/<code>put</code>/<code>remove</code>/<code>list</code> methods
+        that the shared adapter wraps with the actual search, tag filtering, and ordering logic once, so
+        behavior is identical across all five from Claude's point of view. That's the same reasoning behind
+        the BYODB design as a whole — see
+        <a class="inline-link" href="/blog/byodb-architecture-overview/">Inside open-context's BYODB: One Interface, 15 Backends</a>
+        for the full picture, or
+        <a class="inline-link" href="/blog/firestore-dynamodb-mcp-store/">Firestore or DynamoDB for a Serverless MCP Context Store</a>
+        if you're deciding between the two.
+      </p>
+      <p>
+        You can try the DynamoDB backend without an AWS account first: open-context's test suite runs this
+        exact driver against <code>amazon/dynamodb-local</code> in Docker, so pointing
+        <code>OPENCONTEXT_DB_URL</code> at a local endpoint with placeholder credentials —
+        <code>dynamodb://us-east-1/opencontext?endpoint=http://127.0.0.1:58001&amp;accessKeyId=test&amp;secretAccessKey=test</code>
+        — exercises the real consistent-read behavior before any real table or bill exists.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">Give Claude persistent memory backed by any of 15 databases, including DynamoDB.</p>
+        <a href="/">Get started with open-context →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>What is DynamoDB's default read consistency model?</h3>
+      <p>DynamoDB defaults to eventually consistent reads: a <code>GetItem</code> or <code>Query</code> can be served by any replica of an item, including one that hasn't yet applied the most recent write. Strongly consistent reads, requested with <code>ConsistentRead: true</code>, always read from the item's primary copy.</p>
+
+      <h3>Why can't open-context rely on DynamoDB's default consistency?</h3>
+      <p>open-context's store conformance suite requires read-your-writes across all 15 supported backends: a write must be visible to the very next read. With the default eventually consistent reads, a <code>save_context</code> call followed immediately by <code>recall_context</code> could come back empty.</p>
+
+      <h3>Does ConsistentRead: true apply to writes as well as reads?</h3>
+      <p>No. DynamoDB writes (<code>PutItem</code>, <code>DeleteItem</code>) are always applied synchronously to an item's primary copy, so there's no eventually-consistent write mode to opt out of. The flag only matters on <code>GetItem</code> and <code>Query</code>, which is why open-context's driver sets it on exactly those two calls.</p>
+
+      <h3>How much more does a strongly consistent read cost on DynamoDB?</h3>
+      <p>Per AWS's documentation, a strongly consistent read consumes twice the read capacity of an eventually consistent read for the same item size. For a personal or small-team MCP context store, that doubled cost on a small number of reads is negligible.</p>
+
+      <h3>Do I need AWS credentials to try the DynamoDB backend?</h3>
+      <p>No. open-context's test suite runs the DynamoDB driver against <code>amazon/dynamodb-local</code> in Docker, so you can point <code>OPENCONTEXT_DB_URL</code> at a local DynamoDB endpoint with placeholder credentials before ever touching a real AWS account.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>
