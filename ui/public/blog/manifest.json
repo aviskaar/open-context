@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "undefined-vs-null-mcp-store",
+      "title": "Why undefined and null Differ in an MCP Context Store",
+      "publishedAt": "2026-12-09",
+      "topicTag": "absent-vs-null-invariant"
+    },
+    {
       "slug": "dynamodb-consistent-reads",
       "title": "Why open-context's DynamoDB Adapter Forces Consistent Reads",
       "publishedAt": "2026-12-07",
@@ -375,8 +381,24 @@
   ],
   "backlog": [
     {
-      "topicTag": "absent-vs-null-invariant",
-      "workingTitle": "Why undefined and null Aren't the Same in an MCP Context Store"
+      "topicTag": "config-precedence-db-url",
+      "workingTitle": "OPENCONTEXT_DB_URL vs. a Saved Config File: What Wins"
+    },
+    {
+      "topicTag": "dsn-canonical-vs-raw",
+      "workingTitle": "Why open-context's Drivers Never See Your Raw Connection String"
+    },
+    {
+      "topicTag": "bubble-delete-cascade",
+      "workingTitle": "What Happens to Contexts When You Delete a Bubble"
+    },
+    {
+      "topicTag": "store-manager-lazy-connect",
+      "workingTitle": "Why open-context Connects to Its Database Lazily, Not at Import"
+    },
+    {
+      "topicTag": "docker-compose-test-backends",
+      "workingTitle": "How open-context Tests Real Databases in CI With Docker Compose"
     }
   ]
 }
