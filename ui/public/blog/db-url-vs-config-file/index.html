@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>OPENCONTEXT_DB_URL vs. a Saved Config File: What Wins</title>
+  <meta name="description" content="Why OPENCONTEXT_DB_URL always overrides opencontext's saved config file, how the precedence chain works, and when to use each to set your context store." />
+  <link rel="canonical" href="https://open-context.dev/blog/db-url-vs-config-file/" />
+  <meta property="og:title" content="OPENCONTEXT_DB_URL vs. a Saved Config File: What Wins" />
+  <meta property="og:description" content="Why OPENCONTEXT_DB_URL always overrides opencontext's saved config file, how the precedence chain works, and when to use each to set your context store." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/db-url-vs-config-file/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-12-11" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="OPENCONTEXT_DB_URL vs. a Saved Config File: What Wins" />
+  <meta name="twitter:description" content="Why the OPENCONTEXT_DB_URL environment variable always beats opencontext's saved config.json, and how the full precedence chain resolves." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "OPENCONTEXT_DB_URL vs. a Saved Config File: What Wins",
+        "description": "Why OPENCONTEXT_DB_URL always overrides opencontext's saved config file, how the precedence chain works, and when to use each to set your context store.",
+        "datePublished": "2026-12-11",
+        "dateModified": "2026-12-11",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/db-url-vs-config-file/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does opencontext support a config file for the database connection?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. Running opencontext db use <url> validates the connection and saves it to ~/.opencontext/config.json (or the path in OPENCONTEXT_CONFIG_PATH), written with 0600 permissions since it can contain a database password." }
+          },
+          {
+            "@type": "Question",
+            "name": "What happens if OPENCONTEXT_DB_URL is set while a saved config file also exists?",
+            "acceptedAnswer": { "@type": "Answer", "text": "The environment variable wins outright. resolveDatabase() checks OPENCONTEXT_DB_URL first and returns immediately if it is set, so the saved config.json is never even read until the variable is unset." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can the web UI change the database while OPENCONTEXT_DB_URL is set?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. The settings page calls PUT /api/db/config, which checks resolveDatabase().locked and returns HTTP 409 with a message explaining that the environment variable must be unset first. The CLI's db use and db reset commands are blocked the same way." }
+          },
+          {
+            "@type": "Question",
+            "name": "Does the legacy OPENCONTEXT_STORE_PATH variable still work?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes, for backward compatibility. It sits below the saved config file in priority and is mapped onto the JSON adapter as json://<path>, so an existing install with no other configuration keeps using the exact file it always used." }
+          },
+          {
+            "@type": "Question",
+            "name": "What database does opencontext use if nothing is configured at all?",
+            "acceptedAnswer": { "@type": "Answer", "text": "A local JSON file at ~/.opencontext/contexts.json, addressed internally as json:///~/.opencontext/contexts.json. This is the bottom of the precedence chain and requires no setup." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">December 11, 2026 · 6 min read</div>
+      <h1>OPENCONTEXT_DB_URL vs. a Saved Config File: What Wins</h1>
+
+      <p class="lead">
+        <code>OPENCONTEXT_DB_URL</code> always wins. opencontext resolves its database connection through
+        a fixed chain — environment variable, then saved config file, then the legacy
+        <code>OPENCONTEXT_STORE_PATH</code>, then a local JSON default — and it stops at the first one that
+        is set. If <code>OPENCONTEXT_DB_URL</code> is present, anything saved through <code>db use</code> or
+        the web UI's settings page is ignored outright, and both are locked from changing it until the
+        variable is unset.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li>The precedence order is fixed: <code>OPENCONTEXT_DB_URL</code> → saved <code>config.json</code> → legacy <code>OPENCONTEXT_STORE_PATH</code> → default local JSON file.</li>
+          <li>An environment variable set anywhere above the saved config file makes that config file invisible — it is never even read.</li>
+          <li>When the environment variable is locking the store, both the CLI (<code>db use</code>, <code>db reset</code>) and the web UI's settings page refuse to change it and say why.</li>
+          <li><code>opencontext db status</code> prints the active connection string (redacted) and which of the four sources produced it.</li>
+          <li>The saved config file lives at <code>~/.opencontext/config.json</code> by default, written with <code>0600</code> permissions because it can contain a database password.</li>
+        </ul>
+      </div>
+
+      <h2>Why a fixed precedence chain exists</h2>
+      <p>
+        opencontext's context store is <a class="inline-link" href="/blog/db-status-adapters-cli/">BYODB</a> —
+        any of 15 backends can be wired in behind one adapter interface. That flexibility only works if there
+        is exactly one unambiguous answer to "which database am I actually connected to" at any moment, across
+        the CLI, the HTTP server, and the MCP server. opencontext resolves that with a single function,
+        <code>resolveDatabase()</code> in <code>src/store/config.ts</code>, checked in a fixed order every time
+        any of those three entry points starts up or reconnects.
+      </p>
+
+      <h2>The four sources, in priority order</h2>
+
+      <h3>1. <code>OPENCONTEXT_DB_URL</code> — highest priority, locked</h3>
+      <p>
+        If this environment variable is set and non-empty, it wins immediately — nothing else is even
+        consulted. This is deliberate: it lets a container or deployment pin the store at the infrastructure
+        level, overriding anything a user previously saved from the settings page. A connection resolved this
+        way is reported as <code>locked: true</code>, which both the CLI and the HTTP API use to refuse
+        changes.
+      </p>
+
+      <h3>2. The saved config file — persisted, user-editable</h3>
+      <p>
+        If no environment variable is set, opencontext reads <code>~/.opencontext/config.json</code> (or
+        whatever path <code>OPENCONTEXT_CONFIG_PATH</code> points to) and uses its <code>database.url</code>
+        field if present. This is what <code>opencontext db use &lt;url&gt;</code> and the web UI's database
+        settings panel both write to. The file is created with <code>0700</code> directory permissions and
+        <code>0600</code> file permissions, because a connection string routinely carries a database
+        password in plain text.
+      </p>
+
+      <h3>3. <code>OPENCONTEXT_STORE_PATH</code> — legacy, file-path only</h3>
+      <p>
+        Before BYODB existed, opencontext only supported a local JSON file, configured by pointing this
+        variable at a path. That variable still works, mapped internally onto <code>json://&lt;path&gt;</code>,
+        so an existing install that never touches the newer <code>db</code> commands keeps resolving to
+        exactly the file it always used — no migration required.
+      </p>
+
+      <h3>4. The default — no configuration at all</h3>
+      <p>
+        With none of the above set, opencontext falls back to <code>json://~/.opencontext/contexts.json</code>.
+        This is the zero-config path every fresh install starts from.
+      </p>
+
+      <h2>Checking which source is active</h2>
+      <p>Run the status command to see both the connection in use and which of the four sources produced it:</p>
+      <pre><code>$ opencontext db status
+
+opencontext database
+
+  Connection   postgres://opencontext:***@db.internal:5432/opencontext
+  Source       env
+  Adapter      PostgreSQL
+  Status       connected
+  Contents     42 contexts, 3 bubbles</code></pre>
+      <p>
+        <code>Source</code> is one of <code>env</code>, <code>config-file</code>, <code>legacy-store-path</code>,
+        or <code>default</code> — the exact <code>ConfigSource</code> type opencontext uses internally. The
+        connection string itself is always passed through <code>redactDsn()</code> first, so a password after
+        a <code>:</code> or a secret query parameter like <code>?authToken=</code> never prints in full.
+      </p>
+
+      <h2>Switching stores with the CLI</h2>
+      <p>
+        <code>opencontext db use &lt;url&gt;</code> validates the connection — it opens a real store and pings
+        it — before writing anything, so a typo in the connection string can't leave the config file pointing
+        at something broken:
+      </p>
+      <pre><code>opencontext db use sqlite:///home/me/opencontext.db
+opencontext db reset   # forgets the saved config, falls back to the default JSON store</code></pre>
+      <p>
+        Both commands check <code>resolveDatabase().locked</code> first. If <code>OPENCONTEXT_DB_URL</code>
+        is set, they exit with an error telling you to unset the variable rather than silently writing a
+        config file that would be ignored anyway.
+      </p>
+
+      <h2>What the web UI sees when it's locked</h2>
+      <p>
+        The settings page talks to the same resolution logic through two endpoints,
+        <code>PUT /api/db/config</code> and <code>DELETE /api/db/config</code>. Both check
+        <code>resolveDatabase().locked</code> before doing anything, and both return HTTP 409 with an explicit
+        reason if it's true:
+      </p>
+      <pre><code>{
+  "error": "The database is set by the OPENCONTEXT_DB_URL environment variable, which takes precedence over saved settings. Unset it to change the store here."
+}</code></pre>
+      <p>
+        That's intentional friction, not a bug — it keeps a container operator's infrastructure-level choice
+        from being quietly overwritten by a user clicking around in the settings page.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">Point opencontext's MCP server at any of 15 databases, your way.</p>
+        <a href="/">Get started with open-context →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>Does opencontext support a config file for the database connection?</h3>
+      <p>Yes. Running <code>opencontext db use &lt;url&gt;</code> validates the connection and saves it to <code>~/.opencontext/config.json</code> (or the path in <code>OPENCONTEXT_CONFIG_PATH</code>), written with <code>0600</code> permissions since it can contain a database password.</p>
+
+      <h3>What happens if OPENCONTEXT_DB_URL is set while a saved config file also exists?</h3>
+      <p>The environment variable wins outright. <code>resolveDatabase()</code> checks <code>OPENCONTEXT_DB_URL</code> first and returns immediately if it is set, so the saved <code>config.json</code> is never even read until the variable is unset.</p>
+
+      <h3>Can the web UI change the database while OPENCONTEXT_DB_URL is set?</h3>
+      <p>No. The settings page calls <code>PUT /api/db/config</code>, which checks <code>resolveDatabase().locked</code> and returns HTTP 409 with a message explaining that the environment variable must be unset first. The CLI's <code>db use</code> and <code>db reset</code> commands are blocked the same way.</p>
+
+      <h3>Does the legacy OPENCONTEXT_STORE_PATH variable still work?</h3>
+      <p>Yes, for backward compatibility. It sits below the saved config file in priority and is mapped onto the JSON adapter as <code>json://&lt;path&gt;</code>, so an existing install with no other configuration keeps using the exact file it always used.</p>
+
+      <h3>What database does opencontext use if nothing is configured at all?</h3>
+      <p>A local JSON file at <code>~/.opencontext/contexts.json</code>, addressed internally as <code>json:///~/.opencontext/contexts.json</code>. This is the bottom of the precedence chain and requires no setup.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>
