@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "dsn-canonical-vs-raw",
+      "title": "Canonical vs. Raw: How open-context Parses a DB URL",
+      "publishedAt": "2026-12-13",
+      "topicTag": "dsn-canonical-vs-raw"
+    },
+    {
       "slug": "db-url-vs-config-file",
       "title": "OPENCONTEXT_DB_URL vs. a Saved Config File: What Wins",
       "publishedAt": "2026-12-11",
@@ -386,10 +392,6 @@
     }
   ],
   "backlog": [
-    {
-      "topicTag": "dsn-canonical-vs-raw",
-      "workingTitle": "Why open-context's Drivers Never See Your Raw Connection String"
-    },
     {
       "topicTag": "bubble-delete-cascade",
       "workingTitle": "What Happens to Contexts When You Delete a Bubble"
