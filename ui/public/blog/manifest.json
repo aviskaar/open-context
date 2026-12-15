@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "bubble-delete-cascade",
+      "title": "Deleting a Bubble in open-context: What Happens to Contexts",
+      "publishedAt": "2026-12-15",
+      "topicTag": "bubble-delete-cascade"
+    },
+    {
       "slug": "dsn-canonical-vs-raw",
       "title": "Canonical vs. Raw: How open-context Parses a DB URL",
       "publishedAt": "2026-12-13",
@@ -392,10 +398,6 @@
     }
   ],
   "backlog": [
-    {
-      "topicTag": "bubble-delete-cascade",
-      "workingTitle": "What Happens to Contexts When You Delete a Bubble"
-    },
     {
       "topicTag": "store-manager-lazy-connect",
       "workingTitle": "Why open-context Connects to Its Database Lazily, Not at Import"

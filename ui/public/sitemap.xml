@@ -11,6 +11,12 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://open-context.dev/blog/bubble-delete-cascade/</loc>
+    <lastmod>2026-12-15</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://open-context.dev/blog/dsn-canonical-vs-raw/</loc>
     <lastmod>2026-12-13</lastmod>
     <changefreq>monthly</changefreq>
