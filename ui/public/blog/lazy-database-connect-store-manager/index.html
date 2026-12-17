@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>Why open-context's Database Connects Lazily, Not at Import</title>
+  <meta name="description" content="open-context's StoreManager connects to the database on first use, not at import, so importing the server stays synchronous and bad URLs fail without downtime." />
+  <link rel="canonical" href="https://open-context.dev/blog/lazy-database-connect-store-manager/" />
+  <meta property="og:title" content="Why open-context's Database Connects Lazily, Not at Import" />
+  <meta property="og:description" content="open-context's StoreManager connects to the database on first use, not at import, so importing the server stays synchronous and bad URLs fail without downtime." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/lazy-database-connect-store-manager/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-12-17" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Why open-context's Database Connects Lazily, Not at Import" />
+  <meta name="twitter:description" content="Why open-context's StoreManager defers its database connection until first use instead of connecting eagerly when the server module loads." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "Why open-context's Database Connects Lazily, Not at Import",
+        "description": "open-context's StoreManager connects to the database on first use, not at import, so importing the server stays synchronous and bad URLs fail without downtime.",
+        "datePublished": "2026-12-17",
+        "dateModified": "2026-12-17",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/lazy-database-connect-store-manager/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What does \"lazy connect\" mean in open-context's StoreManager?",
+            "acceptedAnswer": { "@type": "Answer", "text": "It means the StoreManager does not open a database connection when its module is imported. The connection happens inside get(), the first time any route actually asks for the store, and every call after that reuses the same connected adapter." }
+          },
+          {
+            "@type": "Question",
+            "name": "Why not just connect to the database when the server starts?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Connecting at import time would require a top-level await in server.ts, which changes how the module can be loaded. open-context's test suite imports the Express app directly with vitest's module mocks, and a top-level await there would force every test file to adapt to an async import instead of a synchronous one." }
+          },
+          {
+            "@type": "Question",
+            "name": "What happens if two requests hit the server before the first connection finishes?",
+            "acceptedAnswer": { "@type": "Answer", "text": "StoreManager tracks the in-flight connection as a single shared promise. Any call to get() that arrives while a connection is opening receives that same promise instead of starting a second one, so concurrent first requests still produce exactly one connection." }
+          },
+          {
+            "@type": "Question",
+            "name": "Does switching database URLs through reconnect() risk downtime?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. reconnect() opens the new connection string first and only replaces the live adapter if that succeeds. If the new URL is invalid or unreachable, the error is returned to the caller and the previous connection keeps serving requests." }
+          },
+          {
+            "@type": "Question",
+            "name": "Is this the same as how createStore() works?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. createStore() in src/store/index.ts connects immediately and returns an already-connected adapter, by design, so a caller never forgets to call connect(). StoreManager wraps createStore() but delays calling it until get() is first invoked." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">December 17, 2026 · 6 min read</div>
+      <h1>Why open-context's Database Connects Lazily, Not at Import</h1>
+
+      <p class="lead">
+        open-context's HTTP server does not open a database connection when it starts up. The
+        <code>StoreManager</code> that owns the connection waits until the first route actually
+        needs the store, opens it then, and caches the result — so importing <code>server.ts</code>
+        stays a plain, synchronous operation instead of one that has to await a network call before
+        anything else can happen.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li><code>createStoreManager()</code> returns immediately without connecting; the actual connection opens inside <code>get()</code>, on first use.</li>
+          <li>Eager connection would force a top-level <code>await</code> in <code>server.ts</code>, which breaks how open-context's test suite imports the Express app directly.</li>
+          <li>Concurrent first requests don't race: an in-flight connection is stored as a single shared promise, so every caller awaits the same connect instead of starting their own.</li>
+          <li><code>reconnect()</code> opens the replacement connection before touching the current one, so a bad database URL can't take the running server down.</li>
+          <li>This is different from <code>createStore()</code> itself, which connects eagerly and always returns an adapter that's already live — <code>StoreManager</code> just delays calling it.</li>
+        </ul>
+      </div>
+
+      <h2>The Problem With Connecting at Import</h2>
+      <p>
+        <a class="inline-link" href="/">open-context</a> ships as a <a class="inline-link" href="/blog/byodb-architecture-overview/">pluggable store</a>
+        with 15 supported database backends, from a local JSON file to Postgres, DynamoDB, and
+        SurrealDB. Opening any of those connections is an asynchronous operation — a socket has to
+        be established, credentials checked, sometimes a schema created. The naive way to wire that
+        into an Express server is to connect once at the top of <code>server.ts</code> and hand the
+        resulting adapter to every route. That naive version has a cost: it needs a top-level
+        <code>await</code>, which turns importing the module itself into an asynchronous operation.
+      </p>
+      <p>
+        That's exactly what open-context's server code avoids, and the comment explaining why sits
+        right next to the fix:
+      </p>
+      <pre><code>// Context store — a pluggable backend resolved from env, saved config, or the
+// legacy store path. Connects lazily so importing this module stays synchronous.
+const storeManager = createStoreManager();
+const store = () =&gt; storeManager.get();</code></pre>
+
+      <h2>How StoreManager Defers the Connection</h2>
+      <p>
+        <code>createStoreManager()</code> (<code>src/store/manager.ts</code>) resolves which
+        database URL to use — environment variable, saved config, or default — but doesn't open
+        anything yet. The connection happens inside <code>get()</code>, the method every route
+        calls through the local <code>store()</code> helper above:
+      </p>
+      <pre><code>async get() {
+  if (adapter) {
+    return adapter;
+  }
+  // Collapse concurrent first-use into one connect rather than racing.
+  if (!opening) {
+    opening = open(resolved.url)
+      .then((opened) =&gt; {
+        adapter = opened;
+        return opened;
+      })
+      .finally(() =&gt; {
+        opening = undefined;
+      });
+  }
+  return opening;
+}</code></pre>
+      <p>
+        The first call to <code>get()</code> — whenever the first real request to <code>/api/contexts</code>
+        or any other route arrives — triggers the actual connect. Every call after that just returns
+        the cached <code>adapter</code> synchronously-fast, wrapped in an already-resolved promise.
+        The database is only ever touched if something asks for it.
+      </p>
+
+      <h2>Collapsing Concurrent First Calls Into One Connect</h2>
+      <p>
+        A subtler problem with "connect on first use" is what happens when the first use isn't a
+        single call. If two requests land on a cold server within the same few milliseconds, both
+        could see <code>adapter</code> as unset and each try to open its own connection — doubling
+        connection overhead at best, and creating two live adapters racing to be "the" store at
+        worst. <code>StoreManager</code> avoids that by tracking the in-flight connect as one shared
+        <code>opening</code> promise: the second caller sees that a connection is already underway
+        and awaits the same promise instead of starting a new one. Once it settles, <code>opening</code>
+        is cleared and every later call takes the fast path through the cached <code>adapter</code>.
+      </p>
+
+      <h2>Why This Matters for Tests</h2>
+      <p>
+        The practical reason this pattern exists shows up in open-context's own test suite.
+        <code>tests/server.test.ts</code> imports the Express <code>app</code> straight out of
+        <code>src/server.ts</code> and drives it with <code>supertest</code>, after registering
+        <code>vi.mock</code> replacements for <code>../src/store/manager.js</code> and everything
+        else the module touches:
+      </p>
+      <pre><code>vi.mock('../src/store/manager.js', () =&gt; ({
+  createStoreManager: vi.fn(function () {
+    return {
+      get: vi.fn(async () =&gt; mockStore),
+      // ...
+    };
+  }),
+}));
+
+// Import app AFTER mocks are registered
+import { app } from '../src/server.js';</code></pre>
+      <p>
+        That import has to be a plain, synchronous <code>import</code> statement for Vitest's
+        module-mocking order to work the way the file's own comment says it must. If
+        <code>server.ts</code> connected to a real database at the top level, this import would
+        become asynchronous, and the mock for <code>StoreManager</code> would no longer be
+        guaranteed to apply before the real one tried to run. Lazy connection isn't just an
+        optimization here — it's what keeps the server importable in isolation at all.
+      </p>
+
+      <h2>Swapping Backends Without Downtime</h2>
+      <p>
+        The same manager also owns what happens when a user changes their
+        <a class="inline-link" href="/blog/db-url-vs-config-file/">database URL</a> from the
+        settings page, through <code>reconnect()</code>. The ordering here matters just as much as
+        in <code>get()</code>, but for a different reason — safety instead of startup speed:
+      </p>
+      <pre><code>async reconnect(url, options = {}) {
+  // Open the replacement *before* touching the current one, so a bad
+  // connection string typed into the settings page cannot take the store
+  // down — it fails, the old connection keeps serving, and the error is
+  // returned to the caller.
+  const next = await open(url);
+
+  const previous = adapter;
+  adapter = next;
+  resolved = { url, redacted: next.info.target, source: 'config-file', locked: false };
+
+  if (options.persist) {
+    writeDatabaseUrl(url);
+  }
+  if (previous) {
+    await previous.close().catch(() =&gt; undefined);
+  }
+  return next.info;
+}</code></pre>
+      <p>
+        If <code>open(url)</code> throws — a typo'd hostname, an unreachable Postgres instance, a
+        malformed DSN — the <code>await</code> rejects before <code>adapter</code> is ever
+        reassigned. The server keeps using whatever connection it already had, the error gets
+        returned to the caller as a normal HTTP response, and nothing about the running process
+        goes down. The old connection is only closed after the new one has proven it works.
+      </p>
+
+      <h2>Not the Same as createStore() Itself</h2>
+      <p>
+        It's worth being precise about where the laziness actually lives, because
+        <code>createStore()</code> in <code>src/store/index.ts</code> does the opposite on
+        purpose:
+      </p>
+      <pre><code>/**
+ * Open a connected store for a connection string.
+ *
+ * The adapter is returned already connected, so callers never have to remember
+ * to call connect() and no backend can be used half-initialised.
+ */
+export async function createStore(url: string): Promise&lt;ContextStoreAdapter&gt; {
+  const dsn = parseDsn(url);
+  const adapter = await build(dsn);
+  await adapter.connect();
+  return adapter;
+}</code></pre>
+      <p>
+        <code>createStore()</code> is eager by design — whoever calls it gets back a promise that
+        resolves only once the adapter is genuinely connected, which is exactly the guarantee the
+        CLI and the migration tooling want. <code>StoreManager.get()</code> wraps that same
+        function; it just chooses <em>when</em> to call it. The laziness is a property of the
+        manager sitting in front of the HTTP server, not of the store adapters themselves.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">Run your own context store, on your own backend.</p>
+        <a href="/">Get started with open-context →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>What does "lazy connect" mean in open-context's StoreManager?</h3>
+      <p>It means the StoreManager does not open a database connection when its module is imported. The connection happens inside <code>get()</code>, the first time any route actually asks for the store, and every call after that reuses the same connected adapter.</p>
+
+      <h3>Why not just connect to the database when the server starts?</h3>
+      <p>Connecting at import time would require a top-level <code>await</code> in <code>server.ts</code>, which changes how the module can be loaded. open-context's test suite imports the Express app directly with vitest's module mocks, and a top-level <code>await</code> there would force every test file to adapt to an async import instead of a synchronous one.</p>
+
+      <h3>What happens if two requests hit the server before the first connection finishes?</h3>
+      <p>StoreManager tracks the in-flight connection as a single shared promise. Any call to <code>get()</code> that arrives while a connection is opening receives that same promise instead of starting a second one, so concurrent first requests still produce exactly one connection.</p>
+
+      <h3>Does switching database URLs through reconnect() risk downtime?</h3>
+      <p>No. <code>reconnect()</code> opens the new connection string first and only replaces the live adapter if that succeeds. If the new URL is invalid or unreachable, the error is returned to the caller and the previous connection keeps serving requests.</p>
+
+      <h3>Is this the same as how createStore() works?</h3>
+      <p>No. <code>createStore()</code> in <code>src/store/index.ts</code> connects immediately and returns an already-connected adapter, by design, so a caller never forgets to call <code>connect()</code>. StoreManager wraps <code>createStore()</code> but delays calling it until <code>get()</code> is first invoked.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "lazy-database-connect-store-manager",
+      "title": "Why open-context's Database Connects Lazily, Not at Import",
+      "publishedAt": "2026-12-17",
+      "topicTag": "store-manager-lazy-connect"
+    },
+    {
       "slug": "bubble-delete-cascade",
       "title": "Deleting a Bubble in open-context: What Happens to Contexts",
       "publishedAt": "2026-12-15",
@@ -398,10 +404,6 @@
     }
   ],
   "backlog": [
-    {
-      "topicTag": "store-manager-lazy-connect",
-      "workingTitle": "Why open-context Connects to Its Database Lazily, Not at Import"
-    },
     {
       "topicTag": "docker-compose-test-backends",
       "workingTitle": "How open-context Tests Real Databases in CI With Docker Compose"
