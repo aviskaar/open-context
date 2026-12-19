@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>How open-context Tests 7 Databases With Docker Compose</title>
+  <meta name="description" content="Run open-context's real-database conformance suite with one Docker Compose command, covering postgres, mysql, mssql, mongodb, redis, surrealdb, and dynamodb." />
+  <link rel="canonical" href="https://open-context.dev/blog/docker-compose-test-backends/" />
+  <meta property="og:title" content="How open-context Tests 7 Databases With Docker Compose" />
+  <meta property="og:description" content="Run open-context's real-database conformance suite with one Docker Compose command, covering postgres, mysql, mssql, mongodb, redis, surrealdb, and dynamodb." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/docker-compose-test-backends/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-12-19" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="How open-context Tests 7 Databases With Docker Compose" />
+  <meta name="twitter:description" content="One docker-compose.test.yml file and one conformance suite verify seven real open-context database backends at once." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "How open-context Tests 7 Databases With Docker Compose",
+        "description": "Run open-context's real-database conformance suite with one Docker Compose command, covering postgres, mysql, mssql, mongodb, redis, surrealdb, and dynamodb.",
+        "datePublished": "2026-12-19",
+        "dateModified": "2026-12-19",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/docker-compose-test-backends/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Do I need all seven databases running just to work on open-context?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. Plain npm test runs against the json, sqlite, and memory adapters only, with no Docker containers at all. The full docker-compose.test.yml matrix is only needed to run npm run test:backends against the network and SQL backends." }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does SQL Server need to be addressed as localhost instead of 127.0.0.1?",
+            "acceptedAnswer": { "@type": "Answer", "text": "The SQL Server driver encrypts the connection by default, and TLS does not accept a raw IP address as the SNI server name during the handshake. Using the hostname localhost instead of 127.0.0.1 avoids that failure." }
+          },
+          {
+            "@type": "Question",
+            "name": "What does the mssql-init container in docker-compose.test.yml do?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Postgres and MySQL both create their database from an environment variable on first boot, but the SQL Server image has no equivalent. mssql-init waits for SQL Server to report healthy, then runs a CREATE DATABASE check so the conformance suite has somewhere to connect." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I test a cloud-only backend like Cloud SQL, D1, or Firestore the same way?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Not with docker-compose.test.yml today. Those three backends currently only have their DSN parsing covered by tests/store/dsn.test.ts; full conformance runs against them need real cloud credentials or an emulator, which is tracked as follow-up work rather than part of this suite." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">December 19, 2026 · 6 min read</div>
+      <h1>How open-context Tests 7 Databases With Docker Compose</h1>
+
+      <p class="lead">
+        open-context ships one storage contract and fifteen database backends that all have to honor
+        it identically. To prove that against real services instead of mocks, <code>docker-compose.test.yml</code>
+        boots seven databases — postgres, mysql, mssql, mongodb, redis, surrealdb, and dynamodb-local —
+        on non-default ports, and <code>npm run test:backends</code> runs the same ~50-test conformance
+        suite against every one of them in a single pass.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li><code>docker compose -f docker-compose.test.yml up -d</code> starts seven real database services, each bound to a non-default host port so it can't collide with a database already running on your machine.</li>
+          <li><code>npm run test:backends</code> runs <code>tests/store/conformance.ts</code> against any backend whose connection string is set in the environment — backends without one are skipped, so plain <code>npm test</code> stays green with zero containers running.</li>
+          <li>SQL Server has to be addressed as <code>localhost</code>, not <code>127.0.0.1</code> — its driver encrypts by default, and TLS rejects an IP address as the SNI server name.</li>
+          <li>A dedicated <code>mssql-init</code> container runs a <code>CREATE DATABASE</code> check after SQL Server reports healthy, because unlike Postgres and MySQL it has no environment variable that provisions a database for you.</li>
+          <li>DuckDB and the in-memory backend need no Docker service at all — DuckDB runs embedded once <code>OPENCONTEXT_TEST_DUCKDB=1</code> is set, and memory runs unconditionally since it needs neither a driver nor a running service.</li>
+        </ul>
+      </div>
+
+      <h2>Why open-context tests against real databases, not mocks</h2>
+      <p>
+        open-context's MCP context store is <a class="inline-link" href="/blog/conformance-suite-contract/">BYODB</a> —
+        fifteen backends across three adapter families (file, SQL, document/KV, plus SurrealDB's bespoke
+        multi-model driver) that all implement the same <code>ContextStoreAdapter</code> interface. The
+        conformance suite in <code>tests/store/conformance.ts</code> is the only definition of what
+        "correct" means for any of them, and per <code>CLAUDE.md</code> it must never be weakened just to
+        make a backend pass — a backend that can't satisfy it is a finding to document, not a test to relax.
+      </p>
+      <p>
+        A mock database can't catch the bugs this suite is actually looking for: whether DynamoDB's
+        eventually-consistent reads make a just-written row disappear, whether an unset <code>bubbleId</code>
+        comes back as SQL <code>NULL</code> instead of <code>undefined</code>, or whether SQL Server's TLS
+        handshake rejects the connection string you assumed would just work. Those only show up against
+        the real service.
+      </p>
+
+      <h2>What docker-compose.test.yml actually starts</h2>
+      <p>
+        The compose file spins up seven services, each on a host port chosen specifically so it won't
+        collide with a database you might already have running locally:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Backend</th><th>Image</th><th>Host port</th></tr></thead>
+          <tbody>
+            <tr><td>postgres</td><td><code>postgres:17-alpine</code></td><td>55432</td></tr>
+            <tr><td>mysql</td><td><code>mysql:8.4</code></td><td>53306</td></tr>
+            <tr><td>mssql</td><td><code>mssql/server:2022-latest</code></td><td>51433</td></tr>
+            <tr><td>mongodb</td><td><code>mongo:8</code></td><td>57017</td></tr>
+            <tr><td>redis</td><td><code>redis:7-alpine</code></td><td>56379</td></tr>
+            <tr><td>surrealdb</td><td><code>surrealdb/surrealdb:latest</code></td><td>58000</td></tr>
+            <tr><td>dynamodb</td><td><code>amazon/dynamodb-local:latest</code></td><td>58001</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        An eighth container, <code>mssql-init</code>, isn't a database at all — it's a one-shot fixer.
+        Postgres and MySQL both create their database from an environment variable on first boot, but the
+        SQL Server image has no equivalent. So <code>mssql-init</code> waits for the <code>mssql</code>
+        healthcheck to pass, then runs <code>IF DB_ID('opencontext') IS NULL CREATE DATABASE opencontext</code>
+        before the suite ever connects. Without it, the suite would hit a login failure against a database
+        that simply doesn't exist yet.
+      </p>
+      <p>
+        One other wrinkle is specific to SQL Server: it has to be addressed as <code>localhost</code>
+        rather than <code>127.0.0.1</code>. The driver encrypts the connection by default, and TLS won't
+        accept a raw IP address as the SNI server name during the handshake — only the hostname works.
+      </p>
+
+      <h2>Running the suite in three commands</h2>
+      <p>
+        With Docker running, the whole matrix is three commands: bring the services up, point the
+        connection strings at them, and tear everything down afterward.
+      </p>
+      <pre><code>docker compose -f docker-compose.test.yml up -d
+
+OPENCONTEXT_TEST_POSTGRES_URL="postgres://opencontext:opencontext@127.0.0.1:55432/opencontext" \
+OPENCONTEXT_TEST_MYSQL_URL="mysql://opencontext:opencontext@127.0.0.1:53306/opencontext" \
+OPENCONTEXT_TEST_MSSQL_URL="mssql://sa:OpenContext!2026@localhost:51433/opencontext" \
+OPENCONTEXT_TEST_MONGODB_URL="mongodb://127.0.0.1:57017/opencontext" \
+OPENCONTEXT_TEST_REDIS_URL="redis://127.0.0.1:56379" \
+OPENCONTEXT_TEST_SURREALDB_URL="surrealdb://root:root@127.0.0.1:58000/test/test" \
+OPENCONTEXT_TEST_DYNAMODB_URL="dynamodb://us-east-1/opencontext?endpoint=http://127.0.0.1:58001&amp;accessKeyId=test&amp;secretAccessKey=test" \
+  npm run test:backends
+
+docker compose -f docker-compose.test.yml down -v</code></pre>
+      <p>
+        <code>npm run test:backends</code> is just <code>vitest run tests/store/backends.test.ts</code>.
+        That file's <code>describeBackend()</code> helper checks each environment variable at import
+        time: if it's set, the backend's conformance block runs for real; if it's missing, Vitest records
+        a single skipped test and moves on. Leave every variable unset and nothing fails — you just get a
+        wall of skips, which is exactly why plain <code>npm test</code> never needs Docker at all.
+      </p>
+
+      <h2>One contract, run against every backend</h2>
+      <p>
+        <code>runStoreConformance()</code> takes a small harness — <code>setup()</code>, <code>create()</code>,
+        and <code>teardown()</code> — and runs the same roughly 50 tests against whatever adapter that
+        harness hands it. Before each test, <code>backends.test.ts</code> calls a <code>wipe()</code>
+        helper that deletes every bubble and every context through the adapter's own public methods,
+        because these backends are shared, persistent services, not a fresh temp file per test the way
+        the JSON and SQLite adapters get.
+      </p>
+      <p>
+        The tests encode the invariants every backend has to hold, documented in <code>CLAUDE.md</code>:
+        list methods return rows in <code>createdAt ASC, id ASC</code> order on every backend; an unset
+        field comes back <code>undefined</code>, never <code>null</code>; a write is visible to the very
+        next read (DynamoDB specifically needs <code>ConsistentRead: true</code> for that to hold); and
+        every connection string a user might see is passed through <code>redactDsn()</code> first.
+      </p>
+
+      <h3>The backends that skip Docker entirely</h3>
+      <p>
+        Not everything in <code>backends.test.ts</code> needs a container. DuckDB runs embedded against
+        a temp file once <code>OPENCONTEXT_TEST_DUCKDB=1</code> is set — no service, just the driver. The
+        in-memory backend runs unconditionally on every single test run, with no environment variable
+        required at all, since it needs neither a driver nor anything listening on a port. There's also an
+        <code>OPENCONTEXT_TEST_LIBSQL_URL</code> hook for testing against a real libSQL or Turso instance,
+        though <code>docker-compose.test.yml</code> doesn't start one — that one's pointed at an external
+        server when you need it.
+      </p>
+
+      <h2>What's missing from the matrix</h2>
+      <p>
+        Three backends — Cloud SQL, Cloudflare D1, and Firestore — aren't part of this suite yet. All
+        three need real cloud credentials or a hosted emulator rather than a container Docker Compose can
+        spin up locally, so today <code>tests/store/dsn.test.ts</code> only checks that their connection
+        strings parse correctly, not full read/write conformance. That gap is tracked as follow-up work,
+        not silently ignored — the project's own rule is that a backend that can't be verified is a
+        finding to write down, never a reason to water down the suite that verifies the other twelve.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">Curious how the contract those seven backends share actually works?</p>
+        <a href="/blog/conformance-suite-contract/">Read how the conformance suite works →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>Do I need all seven databases running just to work on open-context?</h3>
+      <p>No. Plain <code>npm test</code> runs against the json, sqlite, and memory adapters only, with no Docker containers at all. The full <code>docker-compose.test.yml</code> matrix is only needed to run <code>npm run test:backends</code> against the network and SQL backends.</p>
+
+      <h3>Why does SQL Server need to be addressed as localhost instead of 127.0.0.1?</h3>
+      <p>The SQL Server driver encrypts the connection by default, and TLS does not accept a raw IP address as the SNI server name during the handshake. Using the hostname <code>localhost</code> instead of <code>127.0.0.1</code> avoids that failure.</p>
+
+      <h3>What does the mssql-init container in docker-compose.test.yml do?</h3>
+      <p>Postgres and MySQL both create their database from an environment variable on first boot, but the SQL Server image has no equivalent. <code>mssql-init</code> waits for SQL Server to report healthy, then runs a <code>CREATE DATABASE</code> check so the conformance suite has somewhere to connect.</p>
+
+      <h3>Can I test a cloud-only backend like Cloud SQL, D1, or Firestore the same way?</h3>
+      <p>Not with <code>docker-compose.test.yml</code> today. Those three backends currently only have their DSN parsing covered by <code>tests/store/dsn.test.ts</code>; full conformance runs against them need real cloud credentials or an emulator, which is tracked as follow-up work rather than part of this suite.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>

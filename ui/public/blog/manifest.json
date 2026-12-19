@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "docker-compose-test-backends",
+      "title": "How open-context Tests 7 Databases With Docker Compose",
+      "publishedAt": "2026-12-19",
+      "topicTag": "docker-compose-test-backends"
+    },
+    {
       "slug": "lazy-database-connect-store-manager",
       "title": "Why open-context's Database Connects Lazily, Not at Import",
       "publishedAt": "2026-12-17",
@@ -403,10 +409,5 @@
       "topicTag": "context-viewer-review-select"
     }
   ],
-  "backlog": [
-    {
-      "topicTag": "docker-compose-test-backends",
-      "workingTitle": "How open-context Tests Real Databases in CI With Docker Compose"
-    }
-  ]
+  "backlog": []
 }
