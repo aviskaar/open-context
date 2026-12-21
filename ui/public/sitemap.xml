@@ -11,6 +11,12 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://open-context.dev/blog/share-context-across-ai-chats/</loc>
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://open-context.dev/blog/docker-compose-test-backends/</loc>
     <lastmod>2026-12-19</lastmod>
     <changefreq>monthly</changefreq>

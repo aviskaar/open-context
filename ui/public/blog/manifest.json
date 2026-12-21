@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "share-context-across-ai-chats",
+      "title": "Copy Your Saved AI Context Into Claude, ChatGPT, or Gemini",
+      "publishedAt": "2026-12-21",
+      "topicTag": "chat-with-context-vendor-paste"
+    },
+    {
       "slug": "docker-compose-test-backends",
       "title": "How open-context Tests 7 Databases With Docker Compose",
       "publishedAt": "2026-12-19",
@@ -409,5 +415,10 @@
       "topicTag": "context-viewer-review-select"
     }
   ],
-  "backlog": []
+  "backlog": [
+    { "topicTag": "db-settings-ui-live-switch", "workingTitle": "Switching Your MCP Database Backend From the Web UI" },
+    { "topicTag": "local-only-dashboard-auth", "workingTitle": "Why open-context's Login Screen Doesn't Check a Real Password" },
+    { "topicTag": "chatgpt-tool-role-normalization", "workingTitle": "How open-context Folds ChatGPT Tool Calls Into the Assistant Role" },
+    { "topicTag": "contexts-manager-web-ui", "workingTitle": "Editing and Deleting Saved MCP Contexts From the Web UI" }
+  ]
 }
