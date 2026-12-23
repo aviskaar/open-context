@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "switch-database-backend-web-ui",
+      "title": "Switching Your MCP Database Backend From the Web UI",
+      "publishedAt": "2026-12-23",
+      "topicTag": "db-settings-ui-live-switch"
+    },
+    {
       "slug": "share-context-across-ai-chats",
       "title": "Copy Your Saved AI Context Into Claude, ChatGPT, or Gemini",
       "publishedAt": "2026-12-21",
@@ -416,7 +422,6 @@
     }
   ],
   "backlog": [
-    { "topicTag": "db-settings-ui-live-switch", "workingTitle": "Switching Your MCP Database Backend From the Web UI" },
     { "topicTag": "local-only-dashboard-auth", "workingTitle": "Why open-context's Login Screen Doesn't Check a Real Password" },
     { "topicTag": "chatgpt-tool-role-normalization", "workingTitle": "How open-context Folds ChatGPT Tool Calls Into the Assistant Role" },
     { "topicTag": "contexts-manager-web-ui", "workingTitle": "Editing and Deleting Saved MCP Contexts From the Web UI" }
