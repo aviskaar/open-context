@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>Why open-context's Dashboard Login Skips a Real Password</title>
+  <meta name="description" content="open-context's login screen accepts any non-empty email and password — there's no account system, because the dashboard is built to run locally, for one user." />
+  <link rel="canonical" href="https://open-context.dev/blog/local-only-dashboard-auth/" />
+  <meta property="og:title" content="Why open-context's Dashboard Login Skips a Real Password" />
+  <meta property="og:description" content="open-context's login screen accepts any non-empty email and password — there's no account system, because the dashboard is built to run locally, for one user." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/local-only-dashboard-auth/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-12-25" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Why open-context's Dashboard Login Skips a Real Password" />
+  <meta name="twitter:description" content="The login form only checks that email and password aren't blank — here's why that's a design decision, not a bug, for a local-only tool." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "Why open-context's Dashboard Login Skips a Real Password",
+        "description": "open-context's login screen accepts any non-empty email and password — there's no account system, because the dashboard is built to run locally, for one user.",
+        "datePublished": "2026-12-25",
+        "dateModified": "2026-12-25",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/local-only-dashboard-auth/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does open-context's login screen check a real password?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. It only checks that the email and password fields are both non-empty after trimming whitespace, then stores a boolean flag in sessionStorage. There is no password hash, no account record, and no server-side check." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can anyone with the dashboard's URL access my saved contexts?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Only if they can reach the network port the dashboard is listening on. By default that's localhost, reachable only from your own machine. The login screen itself adds no access control beyond that." }
+          },
+          {
+            "@type": "Question",
+            "name": "Is a fake login screen a security vulnerability?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Not for its intended use: a single-user tool running entirely on your own machine or Docker host, with no network exposure. It becomes a real risk only if you bind the dashboard's port to a shared or public network without adding a real authentication layer in front of it." }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I add real authentication if I expose the dashboard beyond localhost?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Don't rely on open-context's own login form. Put a reverse proxy such as Caddy or nginx in front with HTTP basic auth or OAuth, or keep the port bound to 127.0.0.1 and reach it over SSH tunneling or a VPN instead of exposing it directly." }
+          },
+          {
+            "@type": "Question",
+            "name": "Where is my open-context data actually protected, if not by the login screen?",
+            "acceptedAnswer": { "@type": "Answer", "text": "By your operating system's own file permissions on the local JSON store (or your chosen database's own access controls), and by open-context's redactDsn() function, which keeps database credentials out of logs and error messages." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">December 25, 2026 · 6 min read</div>
+      <h1>Why open-context's Dashboard Login Skips a Real Password</h1>
+
+      <p class="lead">
+        open-context's login screen accepts any email and password, as long as neither field is blank.
+        That's not a bug — the dashboard has no server-side account system to check credentials against,
+        because <a class="inline-link" href="/">open-context</a> is designed to run entirely on your own
+        machine, for exactly one user. The login form's real job is gating the UI shell behind a
+        deliberate "enter" step, not keeping anyone out.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li>The login form in <code>ui/src/store/auth.tsx</code> only checks that the trimmed email and password strings are non-empty — there's no password hash, no credentials database, and no API call.</li>
+          <li>A successful "login" just writes <code>opencontext_authed: true</code> to <code>sessionStorage</code>, which clears automatically when the browser tab closes.</li>
+          <li>There's no backend to authenticate against because open-context has no concept of multiple users — the CLI, web UI, and MCP server are all built to run on your own machine or Docker host.</li>
+          <li>The actual protection for your data is your operating system's file permissions on the local context store, plus credential redaction in the database layer — not the login screen.</li>
+          <li>If you ever expose the dashboard's port beyond localhost, the login form will not protect you; that calls for a reverse proxy with real authentication in front of it.</li>
+        </ul>
+      </div>
+
+      <h2>What the login screen actually checks</h2>
+      <p>
+        open-context's auth logic lives in one small file, <code>ui/src/store/auth.tsx</code>. The entire
+        check is this:
+      </p>
+      <pre><code>function login(email: string, password: string): boolean {
+  if (email.trim() && password.trim()) {
+    sessionStorage.setItem(SESSION_KEY, 'true');
+    setIsAuthenticated(true);
+    return true;
+  }
+  return false;
+}</code></pre>
+      <p>
+        That's the whole thing. Any non-blank, non-whitespace-only email and password pair succeeds. The
+        test suite for this file (<code>ui/src/store/__tests__/auth.test.tsx</code>) confirms the intent
+        rather than hiding it — it explicitly tests that empty and whitespace-only fields are rejected,
+        and that a valid pair sets <code>sessionStorage</code> and flips <code>isAuthenticated</code> to
+        <code>true</code>. Nowhere does it call a network request, read a stored hash, or compare against
+        any credential at all.
+      </p>
+
+      <h2>Why there's no backend to check against</h2>
+      <p>
+        open-context's own project documentation is explicit about this design: the tool "runs entirely
+        locally — no network calls," and the CLI, HTTP server, and MCP server are meant to run on your own
+        machine or your own Docker host. There is no hosted multi-tenant service behind
+        <code>open-context.dev</code> that manages accounts — the dashboard you open at
+        <code>localhost:3000</code> is talking to a server process you started yourself, backed by a
+        context store (JSON file by default, or any of 15 pluggable database backends) that only you have
+        configured.
+      </p>
+      <p>
+        A real authentication system — password hashing, session tokens, account recovery — exists to
+        answer the question "which of several users is this, and are they who they claim to be?" When
+        there is only ever one user, and that user is already the one who started the process and has
+        filesystem access to it, that question doesn't need asking. Building one anyway would be exactly
+        the kind of unnecessary abstraction open-context's own contribution guidelines warn against: no
+        dependencies, no premature infrastructure, without a concrete need driving it.
+      </p>
+
+      <h2>A cosmetic gate is not the same as no gate at all</h2>
+      <p>
+        It's worth being precise about what the login screen does accomplish. It's a deliberate UI
+        checkpoint: the dashboard, preferences editor, conversation viewer, and other routes under
+        <code>/dashboard</code>, <code>/preferences</code>, and the rest only render after a user has
+        gone through the motions of entering something into both fields. That's a product decision about
+        flow — not a security boundary. The actual security boundary for a local-only tool like this is
+        whatever controls access to the machine and the port it's listening on, not anything inside the
+        React app.
+      </p>
+
+      <h2>Where the real protection lives instead</h2>
+      <p>
+        Two things in open-context's own architecture do real protective work, and neither is the login
+        form:
+      </p>
+      <ul>
+        <li>
+          <strong>File-system permissions on the context store.</strong> The default JSON adapter writes
+          to <code>~/.opencontext/contexts.json</code>, which inherits your own account's file
+          permissions. Anyone who can read that file can already run processes as you.
+        </li>
+        <li>
+          <strong>Credential redaction in the database layer.</strong> open-context's BYODB store treats
+          "credentials never leak" as an invariant — every user-visible connection string goes through a
+          <code>redactDsn()</code> function before it's logged or displayed, so a Postgres or MongoDB
+          password typed into <code>OPENCONTEXT_DB_URL</code> doesn't end up sitting in plaintext logs.
+        </li>
+      </ul>
+      <p>
+        For a deeper look at what actually needs protecting in a local MCP setup like this one, see
+        <a class="inline-link" href="/blog/mcp-server-security/">Securing a Local MCP Server: What
+        Actually Needs Protecting</a>.
+      </p>
+
+      <h2>When "localhost means trusted" stops being safe</h2>
+      <p>
+        Treating localhost as an implicit trust boundary is a common pattern in local developer tools, and
+        it's reasonable right up until the port stops being local. The clearest cautionary example from
+        the MCP ecosystem is <a class="inline-link" href="https://www.docker.com/blog/mpc-horror-stories-cve-2025-49596-local-host-breach" target="_blank" rel="noopener noreferrer">CVE-2025-49596</a>,
+        a remote-code-execution flaw in MCP Inspector that stemmed from a local web service assuming
+        localhost traffic could be trusted without an explicit check — a browser tab a developer had open
+        could reach the local port and trigger it. Other tools make the opposite call deliberately:
+        projects like Paperclip document a localhost-only, no-auth mode explicitly scoped to "a solo
+        developer working on their own machine," which is the same bet open-context's dashboard is making.
+        The difference between a safe bet and a vulnerability is almost always whether the port actually
+        stays local.
+      </p>
+      <p>
+        OWASP's <a class="inline-link" href="https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/" target="_blank" rel="noopener noreferrer">A07:2021 – Identification and Authentication Failures</a>
+        category is the formal name for what would go wrong here: software shipped without real
+        authentication, deployed somewhere that assumption no longer holds. open-context avoids that
+        category entirely as long as its dashboard stays bound to a port only you can reach.
+      </p>
+
+      <h2>If you do expose the dashboard, don't rely on its login form</h2>
+      <p>
+        If you're running open-context's Docker image on a shared server, a VPS, or anywhere reachable
+        beyond your own machine, the cosmetic login screen gives you nothing. Instead:
+      </p>
+      <ol>
+        <li>Keep the container's port bound to <code>127.0.0.1</code> and reach it over an SSH tunnel or VPN rather than publishing it to <code>0.0.0.0</code>.</li>
+        <li>If it must be reachable over a network, put a reverse proxy — Caddy, nginx, or similar — in front of it with real HTTP basic auth or OAuth.</li>
+        <li>Treat the REST API and MCP server the same way; they share the same no-auth assumption as the dashboard.</li>
+      </ol>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">Running open-context on your own machine, the way it's designed to run?</p>
+        <a href="/">See the open-context dashboard →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>Does open-context's login screen check a real password?</h3>
+      <p>No. It only checks that the email and password fields are both non-empty after trimming whitespace, then stores a boolean flag in sessionStorage. There is no password hash, no account record, and no server-side check.</p>
+
+      <h3>Can anyone with the dashboard's URL access my saved contexts?</h3>
+      <p>Only if they can reach the network port the dashboard is listening on. By default that's localhost, reachable only from your own machine. The login screen itself adds no access control beyond that.</p>
+
+      <h3>Is a fake login screen a security vulnerability?</h3>
+      <p>Not for its intended use: a single-user tool running entirely on your own machine or Docker host, with no network exposure. It becomes a real risk only if you bind the dashboard's port to a shared or public network without adding a real authentication layer in front of it.</p>
+
+      <h3>How do I add real authentication if I expose the dashboard beyond localhost?</h3>
+      <p>Don't rely on open-context's own login form. Put a reverse proxy such as Caddy or nginx in front with HTTP basic auth or OAuth, or keep the port bound to 127.0.0.1 and reach it over SSH tunneling or a VPN instead of exposing it directly.</p>
+
+      <h3>Where is my open-context data actually protected, if not by the login screen?</h3>
+      <p>By your operating system's own file permissions on the local JSON store (or your chosen database's own access controls), and by open-context's redactDsn() function, which keeps database credentials out of logs and error messages.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>

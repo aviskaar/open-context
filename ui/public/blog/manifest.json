@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "local-only-dashboard-auth",
+      "title": "Why open-context's Dashboard Login Skips a Real Password",
+      "publishedAt": "2026-12-25",
+      "topicTag": "local-only-dashboard-auth"
+    },
+    {
       "slug": "switch-database-backend-web-ui",
       "title": "Switching Your MCP Database Backend From the Web UI",
       "publishedAt": "2026-12-23",
@@ -422,7 +428,6 @@
     }
   ],
   "backlog": [
-    { "topicTag": "local-only-dashboard-auth", "workingTitle": "Why open-context's Login Screen Doesn't Check a Real Password" },
     { "topicTag": "chatgpt-tool-role-normalization", "workingTitle": "How open-context Folds ChatGPT Tool Calls Into the Assistant Role" },
     { "topicTag": "contexts-manager-web-ui", "workingTitle": "Editing and Deleting Saved MCP Contexts From the Web UI" }
   ]
