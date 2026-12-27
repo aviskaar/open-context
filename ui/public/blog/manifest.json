@@ -425,10 +425,15 @@
       "title": "Review and Select ChatGPT Chats Before Migrating to Claude",
       "publishedAt": "2026-11-29",
       "topicTag": "context-viewer-review-select"
+    },
+    {
+      "slug": "chatgpt-tool-role-normalization",
+      "title": "How open-context Folds ChatGPT's Tool Role Into Assistant",
+      "publishedAt": "2026-12-27",
+      "topicTag": "chatgpt-tool-role-normalization"
     }
   ],
   "backlog": [
-    { "topicTag": "chatgpt-tool-role-normalization", "workingTitle": "How open-context Folds ChatGPT Tool Calls Into the Assistant Role" },
     { "topicTag": "contexts-manager-web-ui", "workingTitle": "Editing and Deleting Saved MCP Contexts From the Web UI" }
   ]
 }
