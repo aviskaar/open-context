@@ -431,9 +431,13 @@
       "title": "How open-context Folds ChatGPT's Tool Role Into Assistant",
       "publishedAt": "2026-12-27",
       "topicTag": "chatgpt-tool-role-normalization"
+    },
+    {
+      "slug": "edit-delete-mcp-contexts-web-ui",
+      "title": "Editing and Deleting Saved MCP Contexts in the Web UI",
+      "publishedAt": "2026-12-29",
+      "topicTag": "contexts-manager-web-ui"
     }
   ],
-  "backlog": [
-    { "topicTag": "contexts-manager-web-ui", "workingTitle": "Editing and Deleting Saved MCP Contexts From the Web UI" }
-  ]
+  "backlog": []
 }

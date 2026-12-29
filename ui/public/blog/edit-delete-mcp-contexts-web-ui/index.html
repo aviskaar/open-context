@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>Editing and Deleting Saved MCP Contexts in the Web UI</title>
+  <meta name="description" content="Edit or delete a saved MCP context from open-context's web dashboard without a CLI — see what the edit form can change and why deletes can't be undone." />
+  <link rel="canonical" href="https://open-context.dev/blog/edit-delete-mcp-contexts-web-ui/" />
+  <meta property="og:title" content="Editing and Deleting Saved MCP Contexts in the Web UI" />
+  <meta property="og:description" content="Edit or delete a saved MCP context from open-context's web dashboard without a CLI — see what the edit form can change and why deletes can't be undone." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/edit-delete-mcp-contexts-web-ui/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-12-29" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Editing and Deleting Saved MCP Contexts in the Web UI" />
+  <meta name="twitter:description" content="Edit or delete a saved MCP context from open-context's web dashboard — no CLI needed, and the same store Claude's MCP tools use." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "Editing and Deleting Saved MCP Contexts in the Web UI",
+        "description": "Edit or delete a saved MCP context from open-context's web dashboard without a CLI — see what the edit form can change and why deletes can't be undone.",
+        "datePublished": "2026-12-29",
+        "dateModified": "2026-12-29",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/edit-delete-mcp-contexts-web-ui/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Can I bulk-edit or bulk-delete multiple contexts at once?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Not yet. The web UI edits and deletes one context at a time. Use the search box to narrow down to the entries you want to change, then edit or delete them individually." }
+          },
+          {
+            "@type": "Question",
+            "name": "Does deleting a context in the web UI also remove it from Claude's memory?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. The dashboard and the MCP server read and write the same context store, so a context deleted from /contexts is gone for Claude's recall_context and search_contexts tools immediately, with no separate sync step." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I recover a context after deleting it?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. Deletes are immediate and the store has no trash or soft-delete state. Your only recovery option is restoring from a backup of your store file or database taken before the delete." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I change which bubble a context belongs to from the web UI?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Not from the edit form shown today. The underlying API supports reassigning a context's bubbleId, but the web form only exposes content, tags, and source, so a context's bubble assignment stays whatever it was when the context was created." }
+          },
+          {
+            "@type": "Question",
+            "name": "Why can't I edit a context's source field even though the edit form shows it?",
+            "acceptedAnswer": { "@type": "Answer", "text": "The server's update route only persists content, tags, and bubbleId; it silently ignores the source field on update. A context's source is set once when it's created and stays fixed after that." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">December 29, 2026 · 6 min read</div>
+      <h1>Editing and Deleting Saved MCP Contexts in the Web UI</h1>
+
+      <p class="lead">
+        You can edit or delete any saved MCP context directly from <a class="inline-link" href="/">open-context</a>'s
+        web dashboard — no command line required. Open <code>/contexts</code>, click the pencil icon on any entry to
+        change its content or tags inline, or click the X to delete it immediately. Both actions call the same REST
+        endpoints and hit the same storage backend that Claude's MCP tools use, so a change you make in the browser
+        is visible to Claude on its very next <code>recall_context</code> call, and vice versa.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li>The <code>/contexts</code> route (the <code>ContextsManager</code> component) lists every saved context with inline edit and delete controls, plus a search box that filters by content, tag, or source.</li>
+          <li>Editing a context lets you change its content and tags in place; the edit form's source field is accepted but ignored by the server, so a context's source is effectively fixed at creation time.</li>
+          <li>Deletes are immediate and permanent — the store contract has no soft-delete or trash state, so there's no undo once you confirm.</li>
+          <li>The edit and delete buttons call the exact same <code>PUT /api/contexts/:id</code> and <code>DELETE /api/contexts/:id</code> routes that back Claude's own <code>update_context</code> and <code>delete_context</code> MCP tools — there's one context store, not a separate UI copy.</li>
+          <li>Because the store is BYODB, editing and deleting behave identically whether your contexts live in the default local JSON file, SQLite, Postgres, or any other supported backend.</li>
+        </ul>
+      </div>
+
+      <h2>Why you'd want to edit a saved context</h2>
+      <p>
+        Saved context drifts. A note Claude wrote three weeks ago about "the auth refactor in progress" stops being
+        true the moment you ship it; a tag you meant as temporary ends up permanent. Since open-context's
+        <a class="inline-link" href="/blog/mcp-persistent-memory/">MCP server</a> is meant to carry memory across
+        every future conversation, letting that memory go stale quietly defeats the point of having it. The web UI
+        exists so you don't have to ask Claude to rewrite its own notes, or hand-edit a JSON file, every time
+        something changes.
+      </p>
+
+      <h2>Where to find the context manager</h2>
+      <p>
+        The dashboard's context manager lives at <code>/contexts</code>, rendered by <code>ContextsManager.tsx</code>
+        and mounted as a route alongside the dashboard, preferences editor, and vendor export pages. Each saved entry
+        renders as a card: its content (truncated past 300 characters until you open it to edit), its tags as pills,
+        a relative timestamp, and — when the entry didn't come from the UI itself — a small source label. A search
+        box above the list filters contexts by content, tag, or source as you type, which starts to matter once
+        you've saved more than a handful of notes.
+      </p>
+
+      <h3>What the edit form can change</h3>
+      <p>
+        Clicking the pencil on a card swaps its body for an inline form with three fields: content, a
+        comma-separated tags input, and a source field. Saving sends a <code>PUT</code> request to
+        <code>/api/contexts/:id</code> with the new content and tags. On the server, that route only reads
+        <code>content</code>, <code>tags</code>, and <code>bubbleId</code> from the request body — it does not read
+        or persist <code>source</code>, even though the form lets you type into that field. In practice, a context's
+        source (whether it was created by Claude through the MCP server, by the CLI, or by a human typing into the
+        UI) is set once at creation and stays that way; the edit form's source field doesn't currently do anything
+        on save.
+      </p>
+
+      <h3>What stays fixed, and why that's deliberate</h3>
+      <p>
+        The store interface's <code>updateContext</code> method takes content, tags, and an optional
+        <code>bubbleId</code> — never source. That lines up with how the
+        <a class="inline-link" href="/blog/mcp-tools-reference/">six MCP tools</a> are defined: <code>save_context</code>
+        accepts a source at creation, but <code>update_context</code> doesn't let you change it afterward. Keeping
+        provenance immutable is a reasonable call for a memory store — if you could silently relabel which tool wrote
+        a note, you'd lose the one signal that tells you whether a context came from Claude reasoning on its own or
+        from you typing a reminder by hand. The same immutable-unless-explicit pattern shows up in how the store
+        treats an <a class="inline-link" href="/blog/undefined-vs-null-mcp-store/">unset bubble assignment</a>: leaving
+        <code>bubbleId</code> out of a request leaves the existing assignment untouched, rather than clearing it.
+      </p>
+
+      <h2>Deleting a context: no undo, by design</h2>
+      <p>
+        Clicking the X on a card deletes that context immediately — there's no confirmation dialog and no trash
+        state to recover from. The <code>DELETE /api/contexts/:id</code> route removes the entry outright and
+        returns <code>204</code>, or <code>404</code> if it was already gone. This is intentional: the store
+        contract has <code>deleteContext</code> return a plain boolean, with no equivalent of a recycle bin across
+        any of the fifteen supported adapters. If you want a safety net before a bulk cleanup, the practical option
+        is to back up your store file, or take a database-level snapshot for a SQL or document backend, rather than
+        expecting the tool to keep deleted entries around for you.
+      </p>
+
+      <h2>The same endpoints Claude uses</h2>
+      <p>
+        Nothing about the web UI's edit and delete buttons is special-cased. The MCP server's
+        <code>update_context</code> and <code>delete_context</code> tools call the identical
+        <code>updateContext</code> and <code>deleteContext</code> store methods that the Express routes behind
+        <code>/contexts</code> call. There's exactly one context store per deployment; the dashboard is a second
+        client reading and writing it, not a separate cache. That matters in practice: delete a context from the
+        browser, and Claude's next <code>recall_context</code> or <code>search_contexts</code> call simply won't see
+        it anymore — there's no sync delay to account for.
+      </p>
+
+      <h3>It works the same across every backend</h3>
+      <p>
+        open-context's context store is <a class="inline-link" href="/blog/byodb-architecture-overview/">BYODB</a>:
+        one <code>ContextStoreAdapter</code> interface with fifteen backends behind it, from the default local JSON
+        file up through SQLite, Postgres, MongoDB, DynamoDB, and more. Every adapter runs against the same
+        conformance test suite, so editing a context's tags or deleting an entry behaves identically whether
+        <code>OPENCONTEXT_DB_URL</code> points at a file on disk or a managed Postgres instance. You can switch
+        backends from the dashboard's settings without the <code>/contexts</code> page changing at all.
+      </p>
+
+      <h2>A quick workflow</h2>
+      <p>
+        In practice, the loop looks like this: search for the context you want to change, click the pencil, edit
+        the content or tags, save. If a note is outdated or wrong, click the X instead and it's gone. There's no
+        need to open a terminal, inspect <code>~/.opencontext/contexts.json</code> by hand, or ask Claude to issue
+        the MCP call on your behalf — though you still can, since both paths land on the same store.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">See your saved contexts and clean them up in one place.</p>
+        <a href="/">Open the open-context dashboard →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>Can I bulk-edit or bulk-delete multiple contexts at once?</h3>
+      <p>Not yet. The web UI edits and deletes one context at a time. Use the search box to narrow down to the entries you want to change, then edit or delete them individually.</p>
+
+      <h3>Does deleting a context in the web UI also remove it from Claude's memory?</h3>
+      <p>Yes. The dashboard and the MCP server read and write the same context store, so a context deleted from <code>/contexts</code> is gone for Claude's <code>recall_context</code> and <code>search_contexts</code> tools immediately, with no separate sync step.</p>
+
+      <h3>Can I recover a context after deleting it?</h3>
+      <p>No. Deletes are immediate and the store has no trash or soft-delete state. Your only recovery option is restoring from a backup of your store file or database taken before the delete.</p>
+
+      <h3>Can I change which bubble a context belongs to from the web UI?</h3>
+      <p>Not from the edit form shown today. The underlying API supports reassigning a context's <code>bubbleId</code>, but the web form only exposes content, tags, and source, so a context's bubble assignment stays whatever it was when the context was created.</p>
+
+      <h3>Why can't I edit a context's source field even though the edit form shows it?</h3>
+      <p>The server's update route only persists content, tags, and <code>bubbleId</code>; it silently ignores the source field on update. A context's source is set once when it's created and stays fixed after that.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>
