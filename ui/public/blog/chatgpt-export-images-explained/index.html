@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>Why ChatGPT Export Images Show Up as IDs, Not Photos</title>
+  <meta name="description" content="Your ChatGPT export images aren't embedded in conversations.json — they're ID references. Here's how open-context parses and organizes them for Claude." />
+  <link rel="canonical" href="https://open-context.dev/blog/chatgpt-export-images-explained/" />
+  <meta property="og:title" content="Why ChatGPT Export Images Show Up as IDs, Not Photos" />
+  <meta property="og:description" content="Your ChatGPT export images aren't embedded in conversations.json — they're ID references. Here's how open-context parses and organizes them for Claude." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/chatgpt-export-images-explained/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2026-12-31" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Why ChatGPT Export Images Show Up as IDs, Not Photos" />
+  <meta name="twitter:description" content="ChatGPT's export references images by ID, not embedded files. Here's how open-context's parser and CLI handle them." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "Why ChatGPT Export Images Show Up as IDs, Not Photos",
+        "description": "Your ChatGPT export images aren't embedded in conversations.json — they're ID references. Here's how open-context parses and organizes them for Claude.",
+        "datePublished": "2026-12-31",
+        "dateModified": "2026-12-31",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/chatgpt-export-images-explained/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does open-context embed images in the exported markdown?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. open-context's markdown formatter writes an [Image: <id>] placeholder using the asset pointer or attachment ID found in conversations.json. It never decodes or embeds the actual image bytes into the markdown file." }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does my export have a dalle-generations folder instead of images?",
+            "acceptedAnswer": { "@type": "Answer", "text": "OpenAI's export folder layout isn't officially documented and has changed between export batches. open-context's CLI only looks for a folder literally named images inside the extracted zip, so pictures stored under dalle-generations or a flat file-id layout won't be copied automatically — you'd need to move that folder into your output directory yourself." }
+          },
+          {
+            "@type": "Question",
+            "name": "Will open-context's web UI show my ChatGPT images inline?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Not yet. The web UI's conversation viewer reads the same normalized messages as the CLI and does not currently render image thumbnails — it shows the same text content and placeholders you'd see in the generated markdown." }
+          },
+          {
+            "@type": "Question",
+            "name": "Does skipping AI analysis with --skip-preferences affect image handling?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. --skip-preferences only turns off the Ollama-based preferences.md and memory.md generation step. Image reference extraction and copying the images folder both happen earlier in the pipeline and run regardless of that flag." }
+          },
+          {
+            "@type": "Question",
+            "name": "What counts as an image attachment versus a regular attachment?",
+            "acceptedAnswer": { "@type": "Answer", "text": "open-context treats an attachment as an image only if its mimeType starts with image/, such as image/png or image/jpeg. Other attachments, like PDFs, are left out of the image list but still recorded separately in the message metadata." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">December 31, 2026 · 6 min read</div>
+      <h1>Why ChatGPT Export Images Show Up as IDs, Not Photos</h1>
+
+      <p class="lead">
+        A ChatGPT data export doesn't embed your images inside <code>conversations.json</code> — it
+        references each one by an ID, either an <code>asset_pointer</code> string in the message content
+        or an attachment ID in the message metadata. open-context's parser pulls those IDs out and writes
+        them into your converted markdown as <code>[Image: &lt;id&gt;]</code> placeholders; it does not
+        decode or inline the actual picture.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li>ChatGPT's export references pictures by ID, not as inline image data inside <code>conversations.json</code>.</li>
+          <li>open-context's <code>extractImages</code> function reads those IDs from two places: <code>content.parts</code> entries with an <code>asset_pointer</code>, and <code>metadata.attachments</code> whose <code>mimeType</code> starts with <code>image/</code>.</li>
+          <li>The markdown formatter writes each ID as a <code>[Image: &lt;id&gt;]</code> placeholder — your converted file tells you an image was there without rendering it.</li>
+          <li>The CLI only auto-copies a folder literally named <code>images</code> from the extracted zip; a <code>dalle-generations</code> folder or flat file-id layout isn't picked up automatically.</li>
+          <li><code>--skip-preferences</code> only disables the Ollama analysis step — image extraction and copying happen earlier in the pipeline and run either way.</li>
+        </ul>
+      </div>
+
+      <h2>What's actually inside a ChatGPT data export</h2>
+      <p>
+        When you request your data from ChatGPT's Settings → Data Controls → Export data, OpenAI emails you
+        a download link to a ZIP file, as documented in
+        <a class="inline-link" href="https://help.openai.com/en/articles/7260999-how-can-i-export-my-data-from-chatgpt" target="_blank" rel="noopener noreferrer">OpenAI's own export help article</a>.
+        That ZIP always contains <code>conversations.json</code> and usually a <code>user.json</code>, but the
+        layout of any accompanying media isn't formally specified anywhere OpenAI publishes. Users on OpenAI's
+        community forum have reported the <a class="inline-link" href="https://community.openai.com/t/chatgpt-export-data-organization-has-changed-again-with-no-documentation/1161967" target="_blank" rel="noopener noreferrer">export's folder organization changing between batches with no accompanying documentation</a>,
+        sometimes landing images in a top-level <code>images</code> folder and other times in a
+        <code>dalle-generations</code> folder or a flatter <code>file-&lt;id&gt;</code> layout.
+      </p>
+
+      <h2>Why an image in your export is just an ID</h2>
+      <p>
+        Open <code>conversations.json</code> and a message that includes a picture doesn't contain pixel data —
+        it contains a reference. open-context's own type definitions for the ChatGPT format spell out the two
+        shapes that reference can take:
+      </p>
+      <pre><code>interface ImagePart {
+  asset_pointer?: string;   // e.g. a file-service:// reference
+  content_type?: string;
+  width?: number;
+  height?: number;
+}
+
+interface Attachment {
+  id: string;
+  name: string;
+  mimeType: string;        // "image/png", "image/jpeg", ...
+}</code></pre>
+      <p>
+        An <code>ImagePart</code> shows up inside a message's <code>content.parts</code> array, mixed in with
+        plain string parts that hold the actual text. An <code>Attachment</code> shows up separately, in the
+        message's <code>metadata.attachments</code> array, alongside non-image files like PDFs.
+      </p>
+
+      <h2>How open-context pulls out those references</h2>
+      <p>
+        The ChatGPT parser's <code>extractImages</code> method checks both locations and returns a flat list
+        of IDs — the <code>asset_pointer</code> value for anything in <code>content.parts</code>, and the
+        <code>id</code> field for any attachment whose <code>mimeType</code> starts with <code>image/</code>:
+      </p>
+      <pre><code>extractImages(message: Message): string[] {
+  const images: string[] = [];
+  for (const part of message.content.parts ?? []) {
+    if (typeof part === 'object' && part.asset_pointer) {
+      images.push(part.asset_pointer);
+    }
+  }
+  for (const attachment of message.metadata?.attachments ?? []) {
+    if (attachment.mimeType?.startsWith('image/')) {
+      images.push(attachment.id);
+    }
+  }
+  return images;
+}</code></pre>
+      <p>
+        That list gets attached to the normalized message as an <code>images</code> field, kept separate from
+        <code>content</code>, which holds only the plain-text parts. The text extractor filters out anything
+        that isn't a string, so an image reference sitting in the middle of a message's <code>parts</code>
+        array never corrupts the readable text — it just doesn't appear inline either.
+      </p>
+
+      <h2>What the markdown formatter does with those IDs</h2>
+      <p>
+        When open-context writes a conversation to markdown, the formatter loops over each message's
+        <code>images</code> array and emits one line per ID:
+      </p>
+      <pre><code>[Image: file-service://file-7cXk2pQmNzR8vB3w]</code></pre>
+      <p>
+        That's intentional, not a placeholder for a future feature that hasn't shipped — the goal of the
+        conversion is readable, portable text, and an opaque asset pointer can't be turned into a picture
+        without the original file. If you want the picture itself, you need the image file that ID points to,
+        copied alongside the markdown.
+      </p>
+
+      <h2>Getting the actual image files, not just the IDs</h2>
+      <p>
+        This is where the CLI's extraction step matters. When it unzips your export, it checks for a folder
+        named exactly <code>images</code> at the top level of the archive. If one exists, the conversion
+        copies every file inside it into an <code>images/</code> folder next to your generated markdown:
+      </p>
+      <pre><code>claude-export/
+├── conversations/
+├── index.md
+└── images/              # copied only if the zip had a top-level "images" folder</code></pre>
+      <p>
+        That copy step is a straight file copy, not an ID match — open-context doesn't rename files to line
+        up with the <code>[Image: &lt;id&gt;]</code> placeholders in the markdown, so you're relying on
+        whatever filenames OpenAI's export already used to tell them apart.
+      </p>
+
+      <h3>The gap: dalle-generations and other layouts</h3>
+      <p>
+        Because the extractor looks for one specific folder name, an export where images instead live under
+        <code>dalle-generations/</code> or a flat <code>file-&lt;id&gt;.png</code> layout at the archive root
+        won't get copied automatically — that folder is simply never checked. If your export uses one of
+        those older or newer layouts, copy it into your output directory's <code>images/</code> folder
+        yourself after running the conversion.
+      </p>
+
+      <h2>What this means in practice</h2>
+      <p>
+        If your goal is giving Claude your conversation history as readable text, the current behavior is
+        exactly right: text stays text, nothing breaks on a message that happens to contain a screenshot,
+        and you always know an image existed because the placeholder says so. If you specifically want the
+        pictures carried over too — say, a diagram you generated and want in a Claude Project later — plan on
+        a manual step: keep your original export ZIP, locate the image folder it actually used, and upload
+        those files next to the markdown conversations from
+        <a class="inline-link" href="/blog/migrate-chatgpt-to-claude/">open-context's main migration flow</a>.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">Convert your own ChatGPT export and see exactly what gets extracted.</p>
+        <a href="/">Get started with open-context →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>Does open-context embed images in the exported markdown?</h3>
+      <p>No. open-context's markdown formatter writes an <code>[Image: &lt;id&gt;]</code> placeholder using the asset pointer or attachment ID found in <code>conversations.json</code>. It never decodes or embeds the actual image bytes into the markdown file.</p>
+
+      <h3>Why does my export have a dalle-generations folder instead of images?</h3>
+      <p>OpenAI's export folder layout isn't officially documented and has changed between export batches. open-context's CLI only looks for a folder literally named <code>images</code> inside the extracted zip, so pictures stored under <code>dalle-generations</code> or a flat file-id layout won't be copied automatically — you'd need to move that folder into your output directory yourself.</p>
+
+      <h3>Will open-context's web UI show my ChatGPT images inline?</h3>
+      <p>Not yet. The web UI's conversation viewer reads the same normalized messages as the CLI and does not currently render image thumbnails — it shows the same text content and placeholders you'd see in the generated markdown.</p>
+
+      <h3>Does skipping AI analysis with --skip-preferences affect image handling?</h3>
+      <p>No. <code>--skip-preferences</code> only turns off the Ollama-based <code>preferences.md</code> and <code>memory.md</code> generation step. Image reference extraction and copying the images folder both happen earlier in the pipeline and run regardless of that flag.</p>
+
+      <h3>What counts as an image attachment versus a regular attachment?</h3>
+      <p>open-context treats an attachment as an image only if its <code>mimeType</code> starts with <code>image/</code>, such as <code>image/png</code> or <code>image/jpeg</code>. Other attachments, like PDFs, are left out of the image list but still recorded separately in the message metadata.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>

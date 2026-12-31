@@ -437,7 +437,19 @@
       "title": "Editing and Deleting Saved MCP Contexts in the Web UI",
       "publishedAt": "2026-12-29",
       "topicTag": "contexts-manager-web-ui"
+    },
+    {
+      "slug": "chatgpt-export-images-explained",
+      "title": "Why ChatGPT Export Images Show Up as IDs, Not Photos",
+      "publishedAt": "2026-12-31",
+      "topicTag": "chatgpt-image-export-handling"
     }
   ],
-  "backlog": []
+  "backlog": [
+    { "topicTag": "message-tree-bfs-walk", "workingTitle": "Why ChatGPT Exports Need a Tree Walk, Not a Flat Array" },
+    { "topicTag": "canonical-context-types-v2", "workingTitle": "Facts, Decisions, and Preferences: open-context's Typed Memory Nodes" },
+    { "topicTag": "conversion-pipeline-ui-component", "workingTitle": "Watching Your Import Convert: Inside the Pipeline Progress View" },
+    { "topicTag": "recall-vs-search-contexts", "workingTitle": "recall_context vs. search_contexts: Two Ways to Query AI Memory" },
+    { "topicTag": "bubble-tools-mcp-undocumented", "workingTitle": "The MCP Bubble Tools CLAUDE.md Doesn't Mention" }
+  ]
 }
