@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/opencontext-logo.png" />
+  <title>Why ChatGPT Exports Need a Tree Walk, Not a Flat Array</title>
+  <meta name="description" content="ChatGPT's conversations.json stores every reply as a tree node, not a transcript line — here's why open-context walks it breadth-first, not as a flat array." />
+  <link rel="canonical" href="https://open-context.dev/blog/chatgpt-conversation-tree-walk/" />
+  <meta property="og:title" content="Why ChatGPT Exports Need a Tree Walk, Not a Flat Array" />
+  <meta property="og:description" content="ChatGPT's conversations.json stores every reply as a tree node, not a transcript line — here's why open-context walks it breadth-first, not as a flat array." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://open-context.dev/blog/chatgpt-conversation-tree-walk/" />
+  <meta property="og:image" content="https://open-context.dev/opencontext-logo.png" />
+  <meta property="article:published_time" content="2027-01-01" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Why ChatGPT Exports Need a Tree Walk, Not a Flat Array" />
+  <meta name="twitter:description" content="ChatGPT's conversations.json stores every reply as a tree node, not a transcript line — here's why open-context walks it breadth-first." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "headline": "Why ChatGPT Exports Need a Tree Walk, Not a Flat Array",
+        "description": "ChatGPT's conversations.json stores every reply as a tree node, not a transcript line — here's why open-context walks it breadth-first, not as a flat array.",
+        "datePublished": "2027-01-01",
+        "dateModified": "2027-01-01",
+        "mainEntityOfPage": { "@type": "WebPage", "@id": "https://open-context.dev/blog/chatgpt-conversation-tree-walk/" },
+        "image": "https://open-context.dev/opencontext-logo.png",
+        "author": { "@type": "Organization", "name": "open-context", "url": "https://open-context.dev/" },
+        "publisher": {
+          "@type": "Organization",
+          "name": "open-context",
+          "logo": { "@type": "ImageObject", "url": "https://open-context.dev/opencontext-logo.png" }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Why does my converted conversation include a message I never saw in the final ChatGPT chat?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Because open-context's parser walks every branch in the mapping object, not just the one current_node points to — so an edited or regenerated reply you later discarded can still appear in the output." }
+          },
+          {
+            "@type": "Question",
+            "name": "What is the mapping object in conversations.json?",
+            "acceptedAnswer": { "@type": "Answer", "text": "It's a dictionary of message nodes keyed by ID, where each node stores a parent and a list of children — effectively a tree, not a flat list of turns." }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does open-context use breadth-first search instead of depth-first?",
+            "acceptedAnswer": { "@type": "Answer", "text": "BFS processes the tree level by level using a simple queue, which keeps messages close to their original chronological order without extra sorting, and it handles branching at any point in the thread without special-casing it." }
+          },
+          {
+            "@type": "Question",
+            "name": "What happens if conversations.json has a cycle or a broken reference?",
+            "acceptedAnswer": { "@type": "Answer", "text": "open-context's walker tracks visited node IDs and skips any it has already processed, and skips children whose ID isn't present in the mapping at all — both guard against malformed or corrupted export files." }
+          },
+          {
+            "@type": "Question",
+            "name": "Are system messages included in the converted output?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. The parser filters out any message with the system author role, along with any node whose content has no readable text, before the conversation reaches the normalizer." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf') format('opentype'); font-weight: 400; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf') format('opentype'); font-weight: 500; font-style: normal; }
+    @font-face { font-family: 'Styrene A'; src: url('/styrene-font-family/StyreneA-Bold-Trial-BF63f6cbda1877f.otf') format('opentype'); font-weight: 700; font-style: normal; }
+
+    :root {
+      --bg: #000000;
+      --card: #0a0a0a;
+      --border: #262626;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Styrene A', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.7;
+    }
+    a { color: inherit; }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; gap: 1.5rem;
+      padding: 0.9rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.9);
+      backdrop-filter: blur(6px);
+    }
+    header .brand { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; text-decoration: none; }
+    header .brand img { width: 32px; height: 32px; border-radius: 3px; }
+    header .brand span { font-size: 0.9rem; font-weight: 600; letter-spacing: -0.01em; }
+    header nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+    header nav a { text-decoration: none; }
+    header nav a:hover, header nav a.active { color: var(--fg); }
+
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); font-family: monospace; margin-bottom: 0.75rem; }
+    h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; margin: 2.5rem 0 1rem; }
+    h3 { font-size: 1.1rem; font-weight: 600; margin: 1.75rem 0 0.6rem; }
+    p { color: #e4e4e7; margin: 0 0 1.1rem; }
+    p.lead { font-size: 1.1rem; color: var(--fg); }
+    ul, ol { color: #e4e4e7; padding-left: 1.3rem; margin: 0 0 1.1rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.4rem; font-size: 0.85em; }
+    pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; }
+    pre code { border: none; padding: 0; background: none; }
+    a.inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .takeaways {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.5rem 0 2.5rem;
+    }
+    .takeaways p.label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; color: var(--accent); font-weight: 600; margin: 0 0 0.75rem; }
+    .takeaways ul { margin: 0; }
+    .table-wrap { overflow-x: auto; margin: 0 0 1.1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+    .cta {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 2.5rem 0;
+      text-align: center;
+    }
+    .cta a {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--fg);
+      color: #000;
+      font-weight: 600;
+      padding: 0.55rem 1.25rem;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem; display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 0.75rem;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    footer a { text-decoration: none; margin-left: 1rem; }
+    footer a:hover { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/opencontext-logo.png" alt="open-context" />
+      <span>open-context</span>
+    </a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/blog/" class="active">Blog</a>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <div class="meta">January 1, 2027 · 6 min read</div>
+      <h1>Why ChatGPT Exports Need a Tree Walk, Not a Flat Array</h1>
+
+      <p class="lead">
+        ChatGPT doesn't export your conversation history as a flat list of turns — it exports a tree.
+        Every <code>conversations.json</code> file stores messages in a <code>mapping</code> object where
+        each node points to a parent and zero or more children, because editing a prompt or regenerating
+        a reply creates a new branch instead of overwriting the old one. open-context's parser handles
+        this by walking that tree breadth-first from its root node, turning the branching structure into
+        the linear conversation that a Claude-compatible format expects.
+      </p>
+
+      <div class="takeaways">
+        <p class="label">Key takeaways</p>
+        <ul>
+          <li>ChatGPT's <code>conversations.json</code> stores messages in a <code>mapping</code> object keyed by node ID, where each node links to a <code>parent</code> and a list of <code>children</code> — a tree, not a flat array of turns.</li>
+          <li>Editing a prompt or regenerating a reply in ChatGPT adds a new branch to that tree; the discarded attempt isn't deleted, it's just no longer on the active path.</li>
+          <li>open-context's <code>walkMessageTree</code> function finds the node with <code>parent: null</code> and processes the tree breadth-first, one level at a time, using a queue rather than recursion.</li>
+          <li>A visited-node set stops the walker from looping forever if an export has a circular or corrupted parent/children reference.</li>
+          <li>The walker filters out system-role messages and any node whose message is null or has no readable text before a conversation ever reaches the normalizer.</li>
+        </ul>
+      </div>
+
+      <h2>Why ChatGPT's export isn't a simple list</h2>
+      <p>
+        A transcript model is easy to picture: message 1, message 2, message 3, in order. That model
+        breaks the moment a product lets you edit an earlier prompt or ask for another version of a
+        reply. ChatGPT has both. When you regenerate a response, the first attempt isn't thrown away —
+        it's kept as a sibling next to the new one, and the app just remembers which branch is currently
+        on screen. Edit an earlier message and the same thing happens one level up: the rest of the
+        conversation that followed the original wording becomes its own branch.
+      </p>
+      <p>
+        Developers who have built their own ChatGPT export tools have converged on the same rule of
+        thumb, discussed at length on
+        <a class="inline-link" href="https://community.openai.com/t/conversation-tree-or-branching-inside-a-chat/1385220" target="_blank" rel="noopener noreferrer">OpenAI's own community forum</a>:
+        treat a chat export as a tree the moment the product has edit or regenerate buttons, and assume
+        branching exists until proven otherwise. ChatGPT's export format is exactly that case.
+      </p>
+
+      <h2>Inside conversations.json: the mapping object</h2>
+      <p>
+        Each conversation in the export has a <code>mapping</code> field — a dictionary of nodes keyed
+        by ID. open-context's types describe the shape directly:
+      </p>
+      <pre><code>interface MessageNode {
+  id: string;
+  message: Message | null;
+  parent: string | null;
+  children: string[];
+}</code></pre>
+      <p>
+        <code>message</code> is nullable because some nodes are structural placeholders — most commonly
+        the root of the tree, which carries no visible chat content of its own. <code>parent</code> is
+        <code>null</code> only for that one root node; every other node points back to exactly one
+        parent, but can have more than one child if a branch happened at that point.
+      </p>
+      <p>open-context's <code>walkMessageTree</code> finds the root by scanning the mapping for the single node whose <code>parent</code> is <code>null</code>:</p>
+      <pre><code>for (const [id, node] of Object.entries(mapping)) {
+  if (node.parent === null) {
+    rootId = id;
+    break;
+  }
+}</code></pre>
+      <p>
+        If no such node exists — a malformed or partial export — the function returns an empty message
+        list rather than throwing, so one bad conversation in a large export doesn't crash the whole
+        import.
+      </p>
+
+      <h2>How open-context turns the tree into a conversation</h2>
+
+      <h3>Breadth-first, not depth-first</h3>
+      <p>
+        Once it has a root, the walker uses a queue, not recursion: it dequeues a node, records its
+        message if one exists, then pushes all of that node's children onto the back of the queue.
+        That's breadth-first search — it processes every node at depth 1 before moving to depth 2, and
+        so on. A depth-first walk would instead follow one branch all the way to its end before
+        backtracking to try a sibling, which groups an entire alternate attempt together rather than
+        interleaving it by conversation position.
+      </p>
+
+      <h3>All branches, not just the active one</h3>
+      <p>
+        Here's the detail worth knowing if you're relying on this output: <code>walkMessageTree</code>
+        never looks at the conversation's <code>current_node</code> field, which is what ChatGPT's own UI
+        uses to know which branch is currently showing. open-context's walker visits every child of every
+        node, regardless of which branch ended up "active." In practice, that means if you regenerated a
+        reply twice before settling on a third version, all three attempts can end up in the converted
+        output — not just the one you kept looking at in ChatGPT. For most exports this is harmless,
+        since a single clean back-and-forth has no extra branches to surface. For a heavily edited
+        thread, it means the markdown file can be a little more complete — and a little more repetitive —
+        than the conversation you remember.
+      </p>
+
+      <h3>Guarding against bad data</h3>
+      <p>
+        Two defensive checks matter here. A <code>visited</code> set records every node ID as it's
+        processed, so if <code>children</code> ever points back at an ancestor — a cycle, whether from
+        corruption or an unusual export — the walker skips the repeat instead of looping forever. A
+        separate check, <code>if (!node) continue;</code>, handles the case where a <code>children</code>
+        array references an ID that isn't in <code>mapping</code> at all, which can happen in partial or
+        hand-edited exports.
+      </p>
+
+      <h3>What never makes it into the output</h3>
+      <p>
+        Not every node with a message makes it into the result. <code>isValidMessage</code> drops
+        anything authored with the <code>system</code> role, and drops any node whose content has neither
+        a non-empty <code>parts</code> array nor non-blank <code>text</code>. Only nodes that pass both
+        checks get pushed onto the messages array that the normalizer later turns into open-context's
+        common schema.
+      </p>
+
+      <h2>Why this matters if you're writing your own importer</h2>
+      <p>
+        If you're building any tool that reads ChatGPT's export — or any chat product's export that
+        supports editing or regenerating — the lesson generalizes: don't assume one node per turn, and
+        don't assume the file you're given matches a single straight-line conversation. Build your
+        walker with an explicit queue and a visited set from the start, not recursion, so a deep or
+        cyclic conversation can't blow your call stack or loop forever. open-context's
+        <a class="inline-link" href="/blog/testing-chatgpt-parser-vitest/">test suite for the ChatGPT parser</a>
+        exercises exactly these cases — linear chats, skipped system messages, missing nodes, and a
+        deliberate cycle — which is a reasonable starting checklist for anyone else's parser too.
+      </p>
+
+      <div class="cta">
+        <p style="margin:0; color: var(--muted);">Convert your own ChatGPT export, branches and all, in about five minutes.</p>
+        <a href="/">Get started with open-context →</a>
+      </div>
+
+      <h2>FAQ</h2>
+
+      <h3>Why does my converted conversation include a message I never saw in the final ChatGPT chat?</h3>
+      <p>Because open-context's parser walks every branch in the mapping object, not just the one <code>current_node</code> points to — so an edited or regenerated reply you later discarded can still appear in the output.</p>
+
+      <h3>What is the mapping object in conversations.json?</h3>
+      <p>It's a dictionary of message nodes keyed by ID, where each node stores a <code>parent</code> and a list of <code>children</code> — effectively a tree, not a flat list of turns.</p>
+
+      <h3>Why does open-context use breadth-first search instead of depth-first?</h3>
+      <p>BFS processes the tree level by level using a simple queue, which keeps messages close to their original chronological order without extra sorting, and it handles branching at any point in the thread without special-casing it.</p>
+
+      <h3>What happens if conversations.json has a cycle or a broken reference?</h3>
+      <p>open-context's walker tracks visited node IDs and skips any it has already processed, and skips children whose ID isn't present in the mapping at all — both guard against malformed or corrupted export files.</p>
+
+      <h3>Are system messages included in the converted output?</h3>
+      <p>No. The parser filters out any message with the <code>system</code> author role, along with any node whose content has no readable text, before the conversation reaches the normalizer.</p>
+    </article>
+  </main>
+
+  <footer>
+    <span>open-context.dev — open source, self-hosted</span>
+    <div>
+      <a href="https://github.com/adityak74/open-context" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://hub.docker.com/r/adityakarnam/opencontext" target="_blank" rel="noopener noreferrer">Docker Hub</a>
+    </div>
+  </footer>
+</body>
+</html>

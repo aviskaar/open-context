@@ -1,6 +1,12 @@
 {
   "posts": [
     {
+      "slug": "chatgpt-conversation-tree-walk",
+      "title": "Why ChatGPT Exports Need a Tree Walk, Not a Flat Array",
+      "publishedAt": "2027-01-01",
+      "topicTag": "message-tree-bfs-walk"
+    },
+    {
       "slug": "local-only-dashboard-auth",
       "title": "Why open-context's Dashboard Login Skips a Real Password",
       "publishedAt": "2026-12-25",
@@ -446,7 +452,6 @@
     }
   ],
   "backlog": [
-    { "topicTag": "message-tree-bfs-walk", "workingTitle": "Why ChatGPT Exports Need a Tree Walk, Not a Flat Array" },
     { "topicTag": "canonical-context-types-v2", "workingTitle": "Facts, Decisions, and Preferences: open-context's Typed Memory Nodes" },
     { "topicTag": "conversion-pipeline-ui-component", "workingTitle": "Watching Your Import Convert: Inside the Pipeline Progress View" },
     { "topicTag": "recall-vs-search-contexts", "workingTitle": "recall_context vs. search_contexts: Two Ways to Query AI Memory" },
